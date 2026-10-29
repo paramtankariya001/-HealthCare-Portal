@@ -116,6 +116,24 @@ public class PatientController(
 
                 var slots = await appointments.GetAvailableSlotsAsync(doc.DoctorId, model.AppointmentDate, cancellationToken);
                 model.AvailableSlots = slots.Data ?? Array.Empty<AppointmentSlot>();
+
+                // The initial date is today, which may be a non-working day or fully booked.
+                // Show the nearest date that has real database-backed availability while
+                // leaving explicitly selected dates unchanged.
+                if (model.AvailableSlots.Count == 0)
+                {
+                    for (var offset = 1; offset <= 7; offset++)
+                    {
+                        var candidateDate = DateTime.Today.AddDays(offset);
+                        var candidateSlots = await appointments.GetAvailableSlotsAsync(doc.DoctorId, candidateDate, cancellationToken);
+                        if (candidateSlots.Data is { Count: > 0 })
+                        {
+                            model.AppointmentDate = candidateDate;
+                            model.AvailableSlots = candidateSlots.Data;
+                            break;
+                        }
+                    }
+                }
             }
         }
 

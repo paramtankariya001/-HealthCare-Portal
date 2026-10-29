@@ -17,11 +17,7 @@ public class AdminController(
     IBillingService billing,
     INotificationService notifications) : Controller
 {
-    public async Task<IActionResult> Index()
-    {
-        ViewData["Doctors"] = (await doctorService.GetAdminDoctorsAsync()).Data;
-        return View();
-    }
+    public IActionResult Index() => RedirectToAction(nameof(Dashboard));
 
     public IActionResult Dashboard() => View();
     public IActionResult Profile() => View("Profile");
