@@ -1,0 +1,13 @@
+<nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Admin modules">
+    @foreach (var module in new[] { "Dashboard", "Doctors", "Patients", "Receptionists", "Departments", "Specializations", "Schedules", "Appointments", "MedicalRecords", "Prescriptions", "MedicalTests", "Billing", "Payments", "Invoices", "Reports", "Notifications", "AuditLogs", "Profile", "Settings" })
+    {
+        <a class="btn btn-outline-secondary btn-sm" href="/Admin/@module">@(module == "MedicalRecords" ? "Medical records" : module == "MedicalTests" ? "Medical tests" : module == "AuditLogs" ? "Audit logs" : module)</a>
+    }
+</nav>
+@if (ViewContext.RouteData.Values["action"]?.ToString() == "Reports")
+{
+    <nav class="d-flex flex-wrap gap-2 mb-3" aria-label="Admin reports">
+        @foreach (var report in new[] { "Appointments", "Doctors", "Patients", "Revenue", "Billing" })
+        { <a class="btn btn-outline-secondary btn-sm" href="/Admin/Reports?page=@report">@report report</a> }
+    </nav>
+}

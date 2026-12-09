@@ -15,5 +15,6 @@ public sealed class Prescription
     public string? PatientName { get; set; }
     public string? PatientCode { get; set; }
     public string? DoctorName { get; set; }
+    public string? AppointmentCode { get; set; }
     public List<PrescriptionItem> Items { get; set; } = new();
 }

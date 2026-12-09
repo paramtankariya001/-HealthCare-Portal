@@ -1,0 +1,50 @@
+@model HealthCare_Portal.ViewModels.AdminRecordForm
+@{ ViewData["Title"] = $"{(Model.Id > 0 ? "Edit" : "Add")} {Model.Module}"; }
+<section class="dashboard-page admin-module-page"><div class="container-xl">
+    <partial name="_Breadcrumb" /><partial name="_AdminNavigation" />
+    <div class="workspace-heading"><div><span class="eyebrow">Admin portal</span><h2>@ViewData["Title"]</h2></div><a class="btn btn-outline-secondary" href="/Admin/@Model.Module">Back to list</a></div>
+    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+    <div class="staff-panel mt-3"><form method="post" action="/Admin/@Model.Module/@(Model.Id > 0 ? $"Edit/{Model.Id}" : "Create")">
+        @Html.AntiForgeryToken()
+        <div class="form-grid two">
+            @if (Model.Module is "Departments" or "Specializations")
+            {
+                <label>Name *<input asp-for="Name" class="form-control" required maxlength="100" /></label>
+                @if (Model.Module == "Specializations") { <label>Department *<select asp-for="DepartmentId" asp-items="Model.Departments" class="form-select" required><option value="">Select department</option></select></label> }
+                <label>Description<textarea asp-for="Description" class="form-control" rows="3" maxlength="500"></textarea></label>
+                <label><input asp-for="IsActive" /> Active</label>
+            }
+            @if (Model.Module == "Patients")
+            {
+                <label>First name *<input asp-for="FirstName" class="form-control" required /></label>
+                <label>Last name<input asp-for="LastName" class="form-control" /></label>
+                <label>Gender *<select asp-for="Gender" class="form-select"><option>Male</option><option>Female</option><option>Other</option></select></label>
+                <label>Date of birth *<input asp-for="DateOfBirth" type="date" class="form-control" required /></label>
+                <label>Blood group<select asp-for="BloodGroup" class="form-select"><option value="">Not specified</option>@foreach (var group in new[] { "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-" }) { <option>@group</option> }</select></label>
+                <label>Phone *<input asp-for="Phone" class="form-control" required /></label>
+                <label>Email<input asp-for="Email" type="email" class="form-control" /></label>
+                <label>Address<textarea asp-for="Address" class="form-control" rows="3"></textarea></label>
+            }
+            @if (Model.Module == "Schedules")
+            {
+                <label>Doctor *<select asp-for="DoctorId" asp-items="Model.Doctors" class="form-select" required><option value="">Select doctor</option></select></label>
+                <label>Working day *<select asp-for="DayOfWeek" class="form-select">@for (var day = 1; day <= 7; day++) { <option value="@day">@((DayOfWeek)(day % 7))</option> }</select></label>
+                <label>Start time *<input asp-for="StartTime" type="time" class="form-control" required /></label>
+                <label>End time *<input asp-for="EndTime" type="time" class="form-control" required /></label>
+                <label>Break start<input asp-for="BreakStartTime" type="time" class="form-control" /></label>
+                <label>Break end<input asp-for="BreakEndTime" type="time" class="form-control" /></label>
+                <label>Slot duration (minutes) *<input asp-for="SlotDurationMinutes" type="number" min="1" max="480" class="form-control" required /></label>
+                <label><input asp-for="IsActive" /> Active</label>
+            }
+            @if (Model.Module == "Notifications")
+            {
+                <label>Recipient *<select asp-for="UserId" asp-items="Model.Users" class="form-select" required><option value="">Select recipient</option></select></label>
+                <label>Type<select asp-for="NotificationType" class="form-select">@foreach (var type in new[] { "Appointment", "Prescription", "Medical Test", "Payment", "System", "Reminder" }) { <option>@type</option> }</select></label>
+                <label>Title *<input asp-for="Title" class="form-control" required /></label>
+                <label>Message *<textarea asp-for="Message" class="form-control" required rows="3"></textarea></label>
+            }
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">@(Model.Module == "Notifications" ? "Send notification" : "Save changes")</button><a class="btn btn-link text-link" href="/Admin/@Model.Module">Cancel</a></div>
+    </form></div>
+</div></section>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

@@ -98,6 +98,7 @@
                                         <td>
                                             <div class="d-flex align-items-center gap-2">
                                                 <a class="table-action" href="/Receptionist/AppointmentDetails/@a.AppointmentId">Details</a>
+                                                <a class="table-action" asp-action="CreateBill" asp-route-appointmentId="@a.AppointmentId">Generate bill</a>
                                                 @if (a.AppointmentStatus == "Pending" || a.AppointmentStatus == "Confirmed")
                                                 {
                                                     <form method="post" action="/Receptionist/CheckIn" style="display:inline;">

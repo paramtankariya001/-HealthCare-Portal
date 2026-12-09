@@ -29,8 +29,8 @@ public sealed class MedicalService(
             if (appt.DoctorId != doctorId)
                 return OperationResult<long>.Fail("You are not authorized to record a consultation for this appointment.");
 
-            if (appt.AppointmentStatus.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
-                return OperationResult<long>.Fail("Cannot create a consultation for a cancelled appointment.");
+            if (appt.AppointmentStatus is "Cancelled" or "No Show")
+                return OperationResult<long>.Fail("Cannot create a consultation for a cancelled or no-show appointment.");
 
             var existing = await medicalRepository.GetConsultationByAppointmentAsync(model.AppointmentId, ct);
             if (existing is not null)
@@ -52,11 +52,13 @@ public sealed class MedicalService(
             };
 
             var id = await medicalRepository.CreateConsultationAsync(consultation, ct);
-            return OperationResult<long>.Ok(id, "Consultation record saved successfully.");
+            return id > 0
+                ? OperationResult<long>.Ok(id, "Consultation record saved successfully.")
+                : OperationResult<long>.Fail("The appointment no longer accepts a new consultation.");
         }
         catch (SqlException ex)
         {
-            logger.LogError(ex, "Failed to save consultation for appointment {AppointmentId}.", model.AppointmentId);
+            logger.LogError("Consultation save failed with SQL error {ErrorNumber}.", ex.Number);
             return OperationResult<long>.Fail("Unable to save the consultation.");
         }
     }
@@ -104,6 +106,30 @@ public sealed class MedicalService(
         catch (SqlException ex) { logger.LogError(ex, "Failed to retrieve medical records for patient {PatientId}.", patientId); return OperationResult<IReadOnlyList<MedicalRecord>>.Fail("Database error while loading medical records."); }
     }
 
+    public async Task<OperationResult<IReadOnlyList<Consultation>>> GetPatientConsultationsAsync(int patientId, CancellationToken ct = default)
+    {
+        try { return OperationResult<IReadOnlyList<Consultation>>.Ok(await medicalRepository.GetConsultationsByPatientAsync(patientId, ct)); }
+        catch (SqlException ex) { logger.LogError(ex, "Failed to retrieve consultations for patient {PatientId}.", patientId); return OperationResult<IReadOnlyList<Consultation>>.Fail("Database error while loading consultations."); }
+    }
+
+    public async Task<OperationResult<Prescription>> GetPatientPrescriptionAsync(long id, int patientId, CancellationToken ct = default)
+    {
+        try { var p = await medicalRepository.GetPrescriptionByIdAsync(id, ct); return p is not null && p.PatientId == patientId ? OperationResult<Prescription>.Ok(p) : OperationResult<Prescription>.Fail("Prescription not found."); }
+        catch (SqlException ex) { logger.LogError(ex, "Failed to retrieve a patient prescription."); return OperationResult<Prescription>.Fail("Database error while loading prescription."); }
+    }
+
+    public async Task<OperationResult<MedicalTest>> GetPatientMedicalTestAsync(long id, int patientId, CancellationToken ct = default)
+    {
+        try { var t = await medicalRepository.GetMedicalTestByIdAsync(id, ct); return t is not null && t.PatientId == patientId ? OperationResult<MedicalTest>.Ok(t) : OperationResult<MedicalTest>.Fail("Medical test not found."); }
+        catch (SqlException ex) { logger.LogError(ex, "Failed to retrieve a patient medical test."); return OperationResult<MedicalTest>.Fail("Database error while loading medical test."); }
+    }
+
+    public async Task<OperationResult<IReadOnlyList<MedicalTest>>> GetPatientMedicalTestsAsync(int patientId, CancellationToken ct = default)
+    {
+        try { return OperationResult<IReadOnlyList<MedicalTest>>.Ok(await medicalRepository.GetMedicalTestsByPatientAsync(patientId, ct)); }
+        catch (SqlException ex) { logger.LogError(ex, "Failed to retrieve medical tests for patient {PatientId}.", patientId); return OperationResult<IReadOnlyList<MedicalTest>>.Fail("Database error while loading medical tests."); }
+    }
+
     // Prescription
     public async Task<OperationResult<long>> CreatePrescriptionAsync(int doctorId, PrescriptionViewModel model, CancellationToken ct = default)
     {
@@ -127,7 +153,9 @@ public sealed class MedicalService(
                 return OperationResult<long>.Fail("You are not authorized to prescribe for this appointment.");
 
             var consultation = await medicalRepository.GetConsultationByAppointmentAsync(model.AppointmentId, ct);
-            long? consultationId = consultation?.ConsultationId;
+            if (consultation is null)
+                return OperationResult<long>.Fail("Record the consultation before creating its prescription.");
+            var consultationId = consultation.ConsultationId;
 
             var code = $"RX-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
             var id = await medicalRepository.CreatePrescriptionAsync(
@@ -147,7 +175,7 @@ public sealed class MedicalService(
         }
         catch (SqlException ex)
         {
-            logger.LogError(ex, "Failed to create prescription for appointment {AppointmentId}.", model.AppointmentId);
+            logger.LogError("Prescription save failed with SQL error {ErrorNumber}.", ex.Number);
             return OperationResult<long>.Fail("Unable to save the prescription.");
         }
     }
@@ -160,7 +188,7 @@ public sealed class MedicalService(
             if (rx is null)
                 return OperationResult<Prescription>.Fail("Prescription not found.");
 
-            if (rx.DoctorId != doctorId)
+            if (!await DoctorHasPatientRelationshipAsync(rx.PatientId, doctorId, ct))
                 return OperationResult<Prescription>.Fail("You are not authorized to view this prescription.");
 
             return OperationResult<Prescription>.Ok(rx);
@@ -210,10 +238,14 @@ public sealed class MedicalService(
     }
 
     // Medical Tests
-    public async Task<OperationResult<long>> RequestMedicalTestAsync(int doctorId, long appointmentId, string testName, string priority, string? instructions, DateTime testDate, CancellationToken ct = default)
+    public async Task<OperationResult<long>> RequestMedicalTestAsync(int doctorId, Guid requestId, long appointmentId, string testName, string priority, string? instructions, DateTime testDate, CancellationToken ct = default)
     {
         if (doctorId <= 0)
             return OperationResult<long>.Fail("Invalid doctor session.");
+
+        if (requestId == Guid.Empty || testName?.Length > 200 || instructions?.Length > 1000 ||
+            priority is not ("Normal" or "Urgent" or "Critical") || testDate == default)
+            return OperationResult<long>.Fail("Enter a valid test request.");
 
         if (string.IsNullOrWhiteSpace(testName))
             return OperationResult<long>.Fail("Medical test name is required.");
@@ -227,7 +259,7 @@ public sealed class MedicalService(
             if (appt.DoctorId != doctorId)
                 return OperationResult<long>.Fail("You are not authorized to request tests for this appointment.");
 
-            var testCode = $"LAB-{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+            var testCode = $"LAB-{requestId:N}";
             var id = await medicalRepository.CreateMedicalTestAsync(
                 testCode,
                 appt.PatientId,
@@ -240,11 +272,11 @@ public sealed class MedicalService(
                 ct
             );
 
-            return OperationResult<long>.Ok(id, "Medical test request submitted successfully.");
+            return id > 0 ? OperationResult<long>.Ok(id, "Medical test request submitted successfully.") : OperationResult<long>.Fail("Request could not be saved. Reload the form.");
         }
         catch (SqlException ex)
         {
-            logger.LogError(ex, "Failed to request medical test for appointment {AppointmentId}.", appointmentId);
+            logger.LogError("Medical test request failed with SQL error {ErrorNumber}.", ex.Number);
             return OperationResult<long>.Fail("Unable to submit the medical test request.");
         }
     }
@@ -257,7 +289,7 @@ public sealed class MedicalService(
             if (test is null)
                 return OperationResult<MedicalTest>.Fail("Medical test request not found.");
 
-            if (test.DoctorId != doctorId)
+            if (!await DoctorHasPatientRelationshipAsync(test.PatientId, doctorId, ct))
                 return OperationResult<MedicalTest>.Fail("You are not authorized to view this test request.");
 
             return OperationResult<MedicalTest>.Ok(test);
@@ -306,6 +338,6 @@ public sealed class MedicalService(
             return false;
 
         var appointments = await appointmentRepository.GetByDoctorAsync(doctorId, cancellationToken: ct);
-        return appointments.Any(a => a.PatientId == patientId);
+        return appointments.Any(a => a.PatientId == patientId && a.AppointmentStatus is not ("Cancelled" or "No Show"));
     }
 }

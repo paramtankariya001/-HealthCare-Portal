@@ -1,1 +1,109 @@
-<section class="dashboard-page admin-module-page"><div class="container-xl"><partial name="_Breadcrumb" /><div class="workspace-heading"><div><span class="eyebrow">Admin portal</span><h2>@ViewData["Title"]</h2><p>HealthCare Portal management workspace with realistic mock data.</p></div><div class="action-group">@if (ViewData["ShowAdminDashboardBack"] is true) { <a class="btn btn-outline-secondary" asp-controller="Admin" asp-action="Dashboard"><i class="bi bi-arrow-left"></i> Back to Admin Dashboard</a> }<button class="btn btn-outline-secondary" data-toast="Filters applied."><i class="bi bi-funnel"></i> Filter</button><button class="btn btn-primary" data-toast="New record form opened."><i class="bi bi-plus-lg"></i> Add new</button></div></div><div class="filter-bar"><input class="form-control" placeholder="Search records" /><select class="form-select"><option>All departments</option><option>Cardiology</option><option>Neurology</option><option>General medicine</option></select><select class="form-select"><option>All statuses</option><option>Active</option><option>Pending</option><option>Completed</option></select><input class="form-control" type="date" /></div><div class="portal-stats admin-stats"><div class="portal-stat mint"><i class="bi bi-collection"></i><small>Total records</small><strong>1,248</strong><span>+8.4% this month</span></div><div class="portal-stat peach"><i class="bi bi-hourglass-split"></i><small>Pending review</small><strong>37</strong><span>Needs attention</span></div><div class="portal-stat lilac"><i class="bi bi-check2-circle"></i><small>Completed</small><strong>892</strong><span>This month</span></div><div class="portal-stat yellow"><i class="bi bi-graph-up-arrow"></i><small>Monthly total</small><strong>₹28.4L</strong><span class="positive">+14.8%</span></div></div><div class="table-shell mt-3"><table class="staff-table admin-table"><thead><tr><th>ID</th><th>Name / Patient</th><th>Doctor / Department</th><th>Date</th><th>Type / Description</th><th>Status</th><th>Actions</th></tr></thead><tbody><tr><td><strong>#HC-3092</strong></td><td><span class="table-person"><span class="patient-initials mint-bg">AR</span> Arjun Rao</span></td><td>Dr. Sarah Mitchell<br /><small>Cardiology</small></td><td>15 Sep 2026</td><td>Follow-up consultation</td><td><span class="status-badge confirmed">Active</span></td><td><button class="table-action">View</button><button class="table-action">Edit</button><button class="table-action">Delete</button></td></tr><tr><td><strong>#HC-3091</strong></td><td><span class="table-person"><span class="patient-initials peach-bg">NK</span> Nisha Kapoor</span></td><td>Dr. Michael Chen<br /><small>General medicine</small></td><td>14 Sep 2026</td><td>New patient consultation</td><td><span class="status-badge available">Pending</span></td><td><button class="table-action">View</button><button class="table-action">Edit</button><button class="table-action">Delete</button></td></tr><tr><td><strong>#HC-3088</strong></td><td><span class="table-person"><span class="patient-initials lilac-bg">VM</span> Vikram Mehta</span></td><td>Dr. Aisha Patel<br /><small>Neurology</small></td><td>13 Sep 2026</td><td>Test review</td><td><span class="status-badge completed">Completed</span></td><td><button class="table-action">View</button><button class="table-action">Print</button><button class="table-action">Download</button></td></tr></tbody></table></div><div class="table-footer"><span>Showing 1 to 3 of 1,248 records</span><div><button class="icon-button"><i class="bi bi-chevron-left"></i></button><button class="page-number active">1</button><button class="page-number">2</button><button class="page-number">3</button><button class="icon-button"><i class="bi bi-chevron-right"></i></button></div></div><div class="workspace-grid two-up mt-3"><div class="staff-panel"><div class="panel-heading"><div><span class="eyebrow">Create / edit</span><h3>Record details</h3></div></div><div class="form-grid two"><label>Name<input class="form-control" placeholder="Dr. Priya Shah" /></label><label>Email<input class="form-control" type="email" placeholder="user@healthcareportal.com" /></label><label>Phone<input class="form-control" placeholder="+91 98000 12345" /></label><label>Department<select class="form-select"><option>Cardiology</option><option>Neurology</option></select></label><label>Specialization<input class="form-control" placeholder="Specialization" /></label><label>Experience<input class="form-control" placeholder="8 years" /></label><label>Consultation fee<input class="form-control" placeholder="₹1,000" /></label><label>Status<select class="form-select"><option>Active</option><option>Inactive</option></select></label></div><label class="wide-label">Description / notes<textarea class="form-control" rows="3" placeholder="Add useful record details"></textarea></label><div class="form-actions"><button class="btn btn-primary" data-toast="Record saved in this demo."><i class="bi bi-check2"></i> Save</button><button class="btn btn-link text-link">Cancel</button></div></div><div class="staff-panel"><div class="panel-heading"><div><span class="eyebrow">Summary</span><h3>Recent activity</h3></div></div><div class="activity-list compact"><div class="activity-item"><span class="activity-icon mint"><i class="bi bi-pencil"></i></span><div><strong>Record updated</strong><small>Ananya Sharma updated the selected item.</small><time>12 minutes ago</time></div></div><div class="activity-item"><span class="activity-icon peach"><i class="bi bi-person-plus"></i></span><div><strong>New record created</strong><small>Mock data added from the admin console.</small><time>Yesterday, 4:18 PM</time></div></div><div class="activity-item"><span class="activity-icon yellow"><i class="bi bi-download"></i></span><div><strong>Export ready</strong><small>Current table export is available.</small><time>Yesterday, 9:05 AM</time></div></div></div></div></div></div></section>
+@model HealthCare_Portal.ViewModels.AdminModuleViewModel
+@using HealthCare_Portal.ViewModels
+@using HealthCare_Portal.Repositories
+@inject HealthCare_Portal.Helpers.SessionHelper AdminSession
+@{
+    ViewData["Title"] = Model.Title;
+    var columns = Model.Columns.Where(c => !new[] { "RecordId", "DoctorId", "DepartmentId", "UserId" }.Contains(c)).ToArray();
+    var statuses = Model.Module switch
+    {
+        "Appointments" => new[] { "Pending", "Confirmed", "Checked-In", "In Consultation", "Completed", "Cancelled", "No Show" },
+        "Billing" or "Invoices" => new[] { "Pending", "Partially Paid", "Paid", "Refunded" },
+        "Payments" => new[] { "Successful", "Pending", "Failed", "Refunded" },
+        "MedicalTests" => new[] { "Requested", "Sample Collected", "Processing", "Completed", "Report Available", "Cancelled" },
+        "Notifications" => new[] { "Read", "Unread" },
+        _ => new[] { "Active", "Inactive" }
+    };
+}
+<section class="dashboard-page admin-module-page"><div class="container-xl">
+    <partial name="_Breadcrumb" /><partial name="_AdminNavigation" />
+    <div class="workspace-heading">
+        <div><span class="eyebrow">Admin portal</span><h2>@Model.Title</h2><p>@(Model.Module is "MedicalRecords" or "Prescriptions" or "MedicalTests" ? "Authorized administrative review. Clinical changes are managed by the treating doctor." : "Manage and review current portal records.")</p></div>
+        <div class="action-group">
+            <a class="btn btn-outline-secondary" href="/Admin/Dashboard">Back to Admin Dashboard</a>
+            @if (Model.Details) { <a class="btn btn-outline-secondary" href="/Admin/@Model.Module">Back to list</a> }
+            @if (Model.CanCreate) { <a class="btn btn-primary" href="/Admin/@Model.Module/Create"><i class="bi bi-plus-lg"></i> Add new</a> }
+            @if (Model.Details && Model.Module is "Invoices" or "Billing") { <button class="btn btn-outline-secondary" type="button" onclick="window.print()">Print</button> }
+        </div>
+    </div>
+    @if (TempData["SuccessMessage"] is string success) { <div class="alert alert-success" role="status">@success</div> }
+    @if (TempData["ErrorMessage"] is string error) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (Model.Error is not null) { <div class="alert alert-danger" role="alert">@Model.Error</div> }
+    else
+    {
+        @if (!Model.Details && Model.Module is not ("Profile" or "Settings"))
+        {
+            <form method="get" action="/Admin/@Model.Module" class="filter-bar" aria-label="Filter records">
+                <label>Search<input name="search" value="@Model.Search" class="form-control" placeholder="Search records" maxlength="200" /></label>
+                @if (Model.Columns.Contains("Status"))
+                {
+                    <label>Status<select name="status" class="form-select"><option value="">All statuses</option>@foreach (var status in statuses) { <option value="@status" selected="@(Model.Status == status)">@status</option> }</select></label>
+                }
+                @if (Model.Doctors.Count > 0) { <label>Doctor<select name="doctorId" class="form-select"><option value="">All doctors</option>@foreach (var doctor in Model.Doctors) { <option value="@doctor.Value" selected="@(Model.DoctorId?.ToString() == doctor.Value)">@doctor.Text</option> }</select></label> }
+                @if (Model.Departments.Count > 0) { <label>Department<select name="departmentId" class="form-select"><option value="">All departments</option>@foreach (var department in Model.Departments) { <option value="@department.Value" selected="@(Model.DepartmentId?.ToString() == department.Value)">@department.Text</option> }</select></label> }
+                @if (Model.Module is "Appointments" or "MedicalRecords" or "Prescriptions" or "MedicalTests" or "Billing" or "Invoices" or "Payments" or "Notifications" or "AuditLogs")
+                { <label>Date<input class="form-control" type="date" name="date" value="@(Model.Date?.ToString("yyyy-MM-dd"))" /></label> }
+                <button class="btn btn-primary" type="submit">Search / Filter</button><a class="btn btn-outline-secondary" href="/Admin/@Model.Module">Reset</a>
+            </form>
+        }
+        @if (Model.Details)
+        {
+            @foreach (var row in Model.Rows)
+            {
+                <div class="staff-panel mt-3"><dl class="row mb-0">@foreach (var column in columns) { <dt class="col-sm-4">@System.Text.RegularExpressions.Regex.Replace(column, "([a-z])([A-Z])", "$1 $2")</dt><dd class="col-sm-8 text-break">@AdminModuleViewModel.Display(row[column])</dd> }</dl>
+                    @if (Model.CanEdit) { <a class="btn btn-primary" href="/Admin/@Model.Module/Edit/@row["RecordId"]">Edit</a> }
+                    @if (Model.Module == "Appointments")
+                    {
+                        var current = row["Status"]!.ToString()!;
+                        var next = AdminRepository.NextStatuses(current);
+                        @if (next.Length > 0)
+                        {
+                            <form method="post" action="/Admin/Appointments/Status/@row["RecordId"]" class="form-actions">
+                                @Html.AntiForgeryToken()<input type="hidden" name="expectedStatus" value="@current" />
+                                <label>New status<select class="form-select" name="status">@foreach (var status in next) { <option>@status</option> }</select></label>
+                                <button type="submit" class="btn btn-primary">Update status</button>
+                            </form>
+                        }
+                        else { <p class="text-muted">This appointment has reached its final status.</p> }
+                    }
+                </div>
+            }
+            @foreach (var section in Model.Related)
+            {
+                <div class="staff-panel mt-3"><h3>@(section.Key)</h3>
+                    @if (section.Value.Count == 0) { <p class="text-muted">No records found.</p> }
+                    else
+                    {
+                        <div class="table-shell"><table class="staff-table admin-table"><thead><tr>@foreach (var column in section.Value[0].Keys) { <th>@column</th> }</tr></thead><tbody>@foreach (var row in section.Value) { <tr>@foreach (var value in row.Values) { <td>@AdminModuleViewModel.Display(value)</td> }</tr> }</tbody></table></div>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            <div class="table-shell mt-3"><table class="staff-table admin-table"><thead><tr>@foreach (var column in columns) { <th>@System.Text.RegularExpressions.Regex.Replace(column, "([a-z])([A-Z])", "$1 $2")</th> }@if (Model.Columns.Contains("RecordId")) { <th>Actions</th> }</tr></thead><tbody>
+                @if (Model.Rows.Count == 0) { <tr><td colspan="@(columns.Length + 1)" class="text-center py-4 text-muted">No records found. Adjust the filters or add a record where available.</td></tr> }
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>@foreach (var column in columns) { <td class="text-break">@AdminModuleViewModel.Display(row[column])</td> }
+                        @if (row.TryGetValue("RecordId", out var id))
+                        {
+                            <td><div class="d-flex flex-wrap gap-1">
+                                <a class="table-action" href="/Admin/@Model.Module/Details/@id">View</a>
+                                @if (Model.CanEdit) { <a class="table-action" href="/Admin/@Model.Module/Edit/@id">Edit</a> }
+                                @if (Model.CanDelete)
+                                {
+                                    <form method="post" action="/Admin/@Model.Module/Delete/@id" onsubmit="return confirm('Delete this record? Referenced records cannot be deleted.');">@Html.AntiForgeryToken()<button class="table-action text-danger" type="submit">Delete</button></form>
+                                }
+                                @if (Model.Module == "Notifications" && Convert.ToInt32(row["UserId"]) == AdminSession.GetUserId() && !(bool)row["IsRead"]!)
+                                {
+                                    <form method="post" action="/Admin/Notifications/Read/@id">@Html.AntiForgeryToken()<button class="table-action" type="submit">Mark as read</button></form>
+                                }
+                            </div></td>
+                        }
+                    </tr>
+                }
+            </tbody></table></div><div class="table-footer"><span>Showing @Model.Rows.Count record(s)</span></div>
+        }
+    }
+</div></section>

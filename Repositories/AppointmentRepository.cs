@@ -4,7 +4,7 @@ using HealthCare_Portal.Repositories.Interfaces;
 
 namespace HealthCare_Portal.Repositories;
 
-public sealed class AppointmentRepository(DbHelper db) : IAppointmentRepository
+public sealed class AppointmentRepository(DbHelper db, DbConnectionFactory factory) : IAppointmentRepository
 {
     public async Task<Appointment?> GetByIdAsync(long id, CancellationToken ct = default)
     {
@@ -56,16 +56,42 @@ public sealed class AppointmentRepository(DbHelper db) : IAppointmentRepository
 
     public async Task<IReadOnlyList<AppointmentSlot>> GetAvailableSlotsAsync(int doctorId, DateTime date, CancellationToken ct = default)
     {
-        var rows = await db.ExecuteStoredProcedureAsync("dbo.usp_Appointment_GetAvailableSlots", new[] {
-            DbHelper.Parameter("@DoctorId", doctorId),
-            DbHelper.Parameter("@AppointmentDate", date.Date)
-        }, ct);
-
-        return rows.Select(r => new AppointmentSlot
-        {
-            SlotStart = (TimeSpan)r["SlotStart"]!,
-            SlotEnd = (TimeSpan)r["SlotEnd"]!
-        }).ToList();
+        await using var connection = factory.CreateConnection();
+        await using var command = connection.CreateCommand();
+        // Use dated arithmetic so a slot cannot wrap around midnight or overrun working hours.
+        command.CommandText = """
+            WITH WorkingHours AS (
+                SELECT CAST(s.StartTime AS datetime2) Starts, CAST(s.EndTime AS datetime2) Ends,
+                    CAST(s.BreakStartTime AS datetime2) BreakStarts, CAST(s.BreakEndTime AS datetime2) BreakEnds,
+                    s.SlotDurationMinutes Minutes
+                FROM dbo.DoctorSchedules s JOIN dbo.Doctors d ON d.DoctorId=s.DoctorId AND d.IsActive=1
+                WHERE s.DoctorId=@DoctorId AND s.IsActive=1
+                    AND s.DayOfWeek=((DATEDIFF(day,'19000101',@AppointmentDate)%7+7)%7)+1
+            ), Slots AS (
+                SELECT Starts, DATEADD(minute,Minutes,Starts) Finishes, Ends, BreakStarts, BreakEnds, Minutes
+                FROM WorkingHours WHERE DATEADD(minute,Minutes,Starts)<=Ends
+                UNION ALL
+                SELECT Finishes, DATEADD(minute,Minutes,Finishes), Ends, BreakStarts, BreakEnds, Minutes
+                FROM Slots WHERE DATEADD(minute,Minutes,Finishes)<=Ends
+            )
+            SELECT DISTINCT CAST(Starts AS time) SlotStart, CAST(Finishes AS time) SlotEnd
+            FROM Slots s
+            WHERE (s.BreakStarts IS NULL OR s.Finishes<=s.BreakStarts OR s.Starts>=s.BreakEnds)
+              AND NOT EXISTS (
+                SELECT 1 FROM dbo.Appointments a
+                WHERE a.DoctorId=@DoctorId AND a.AppointmentDate=@AppointmentDate
+                  AND a.AppointmentStatus NOT IN ('Cancelled','No Show')
+                  AND a.StartTime<CAST(s.Finishes AS time) AND a.EndTime>CAST(s.Starts AS time))
+            ORDER BY SlotStart, SlotEnd OPTION (MAXRECURSION 1440)
+            """;
+        command.Parameters.AddRange(new[] { DbHelper.Parameter("@DoctorId", doctorId),
+            DbHelper.Parameter("@AppointmentDate", date.Date) });
+        await connection.OpenAsync(ct);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var slots = new List<AppointmentSlot>();
+        while (await reader.ReadAsync(ct))
+            slots.Add(new AppointmentSlot { SlotStart = reader.GetTimeSpan(0), SlotEnd = reader.GetTimeSpan(1) });
+        return slots;
     }
 
     public async Task<bool> CancelAsync(long appointmentId, CancellationToken ct = default)

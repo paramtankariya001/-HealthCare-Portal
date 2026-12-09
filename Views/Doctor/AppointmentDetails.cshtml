@@ -18,7 +18,14 @@
                 <a class="btn btn-outline-secondary" href="/Doctor/Appointments"><i class="bi bi-arrow-left"></i> Appointments</a>
                 @if (Model.AppointmentStatus != "Cancelled")
                 {
-                    <a class="btn btn-primary" href="/Doctor/Consultation?appointmentId=@Model.AppointmentId"><i class="bi bi-journal-plus"></i> @(consultation != null ? "View / Edit Consultation" : "Start Consultation")</a>
+                    @if (consultation != null)
+                    {
+                        <a class="btn btn-primary" asp-action="ConsultationDetails" asp-route-id="@Model.AppointmentId">Consultation Details</a>
+                    }
+                    else
+                    {
+                        <a class="btn btn-primary" asp-action="Consultation" asp-route-appointmentId="@Model.AppointmentId">Start Consultation</a>
+                    }
                     <a class="btn btn-success" href="/Doctor/CreatePrescription?appointmentId=@Model.AppointmentId"><i class="bi bi-capsule"></i> Prescription</a>
                     <a class="btn btn-outline-info" href="/Doctor/MedicalTests?appointmentId=@Model.AppointmentId"><i class="bi bi-eyedropper"></i> Request Test</a>
                 }

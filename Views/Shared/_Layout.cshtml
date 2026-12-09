@@ -1,4 +1,5 @@
-﻿<!DOCTYPE html>
+@inject HealthCare_Portal.Helpers.SessionHelper UserSession
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
@@ -34,8 +35,18 @@
                         <li class="nav-item"><a class="nav-link" href="/#doctors">Doctors</a></li>
                         <li class="nav-item"><a class="nav-link" href="/#contact">Contact</a></li>
                     </ul>
-                    <div class="d-flex align-items-center gap-3 nav-actions">
-                        <a class="sign-in-link" href="/Account/Login"><i class="bi bi-person-circle"></i> Sign in</a>
+                    <div class="d-flex flex-wrap align-items-center gap-3 nav-actions">
+                        @if (UserSession.IsAuthenticated())
+                        {
+                            <span class="sign-in-link text-break"><i class="bi bi-person-circle"></i> @UserSession.GetUsername() <small>(@UserSession.GetRoleName())</small></span>
+                            <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Logout</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <a class="sign-in-link" href="/Account/Login"><i class="bi bi-person-circle"></i> Sign in</a>
+                        }
                         <a class="btn btn-primary btn-sm px-3" href="/Patient/BookAppointment">Book appointment <i class="bi bi-arrow-up-right"></i></a>
                     </div>
                 </div>

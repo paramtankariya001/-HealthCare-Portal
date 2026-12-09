@@ -7,6 +7,7 @@ public sealed class PaymentViewModel
     [Range(1, long.MaxValue, ErrorMessage = "Please select a valid bill.")]
     public long BillId { get; set; }
 
+    public Guid RequestId { get; set; }
     public string? InvoiceNumber { get; set; }
     public int PatientId { get; set; }
     public string? PatientName { get; set; }

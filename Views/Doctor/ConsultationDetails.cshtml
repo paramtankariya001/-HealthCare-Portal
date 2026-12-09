@@ -1,0 +1,19 @@
+@model HealthCare_Portal.Models.Consultation
+@{ var appointment = (HealthCare_Portal.Models.Appointment)ViewData["Appointment"]!; }
+@{ ViewData["Title"] = "Consultation Details"; }
+<section class="role-page dashboard-page"><div class="container-xl">
+    <partial name="_Breadcrumb" />
+    <div class="portal-heading"><h2>Consultation Details</h2></div>
+    <div class="patient-dashboard"><partial name="_Sidebar" /><main class="dashboard-main">
+        <div class="dash-panel">
+            <p><strong>Patient:</strong> @appointment.PatientName</p>
+            <p><strong>Appointment:</strong> @appointment.AppointmentCode · @appointment.AppointmentDate.ToString("dd MMM yyyy") · @appointment.AppointmentDate.Add(appointment.StartTime).ToString("HH:mm") · @appointment.AppointmentStatus</p>
+            <p><strong>Treating doctor:</strong> @Model.DoctorName</p>
+            <p><strong>Consultation:</strong> @Model.ConsultationDate.ToString("dd MMM yyyy")</p>
+            <p><strong>Symptoms:</strong> @Model.Symptoms</p>
+            <p><strong>Diagnosis:</strong> @Model.Diagnosis</p>
+            <p><strong>Treatment notes:</strong> @Model.DoctorNotes</p>
+            <a asp-action="PatientDetails" asp-route-id="@Model.PatientId">Back to patient history</a>
+        </div>
+    </main></div>
+</div></section>

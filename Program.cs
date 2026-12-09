@@ -16,10 +16,29 @@ builder.Services.AddSession(options =>
 {
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
     options.IdleTimeout = TimeSpan.FromMinutes(30);
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<SessionHelper>();
+builder.Services.AddScoped<AccountSettingsRepository>();
+builder.Services.AddSingleton<PasswordRecovery>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("credential-attempts", context =>
+    {
+        var userId = context.Session.GetInt32("UserId");
+        var source = context.Connection.RemoteIpAddress?.ToString() ?? "local";
+        var key = context.Request.Path.Value?.EndsWith("/ChangePassword", StringComparison.OrdinalIgnoreCase) == true && userId.HasValue
+            ? $"change:{userId}" : $"recovery:{source}";
+        return System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(key, _ =>
+            new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+            { PermitLimit = 8, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 });
+    });
+});
+builder.Services.AddScoped<AdminRepository>();
 
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IPatientRepository, PatientRepository>();
@@ -51,11 +70,34 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
+// Legacy report URLs must never bypass the authenticated download actions.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        var reports = Path.Combine(app.Environment.WebRootPath, "reports") + Path.DirectorySeparatorChar;
+        if (context.File.PhysicalPath?.StartsWith(reports, StringComparison.OrdinalIgnoreCase) == true)
+        {
+            context.Context.Response.StatusCode = 404;
+            context.Context.Response.ContentLength = 0;
+            context.Context.Response.Headers.CacheControl = "no-store";
+            context.Context.Response.Body = Stream.Null;
+        }
+    }
+});
 
 app.UseRouting();
 
 app.UseSession();
+app.UseRateLimiter();
+// Dynamic pages can contain session-specific information in the shared navbar.
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store, no-cache, max-age=0, must-revalidate";
+    context.Response.Headers.Pragma = "no-cache";
+    context.Response.Headers.Expires = "0";
+    await next();
+});
 app.UseAuthorization();
 
 app.MapControllerRoute(

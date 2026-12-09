@@ -1,0 +1,11 @@
+@{
+    ViewData["Title"] = "Billing Summary Report";
+    var data = ViewData["BillingData"] as Dictionary<string, object?> ?? new();
+}
+<section class="dashboard-page admin-module-page"><div class="container-xl">
+    <partial name="_Breadcrumb" /><partial name="_AdminNavigation" />
+    <div class="workspace-heading"><div><span class="eyebrow">Finance</span><h2>Billing summary</h2></div><button class="btn btn-primary" type="button" onclick="window.print()">Print</button></div>
+    @if (TempData["ErrorMessage"] is string error) { <div class="alert alert-danger" role="alert">@error</div> }
+    <form method="get" action="/Admin/Reports" class="filter-bar"><input type="hidden" name="page" value="Billing" /><label>From date<input class="form-control" type="date" name="fromDate" value="@((ViewData["FromDate"] as DateTime?)?.ToString("yyyy-MM-dd"))" /></label><label>To date<input class="form-control" type="date" name="toDate" value="@((ViewData["ToDate"] as DateTime?)?.ToString("yyyy-MM-dd"))" /></label><button class="btn btn-primary" type="submit">Filter</button></form>
+    <div class="portal-stats admin-stats">@foreach (var key in new[] { "TotalBills", "TotalBilled", "TotalPaid", "TotalOutstanding" }) { <div class="portal-stat mint"><small>@System.Text.RegularExpressions.Regex.Replace(key,"([a-z])([A-Z])","$1 $2")</small><strong>@HealthCare_Portal.ViewModels.AdminModuleViewModel.Display(data.GetValueOrDefault(key) ?? 0)</strong></div> }</div>
+</div></section>

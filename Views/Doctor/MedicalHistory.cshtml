@@ -1,1 +1,28 @@
-@{ ViewData["Title"] = "Patient medical history"; } @await Html.PartialAsync("_ClinicalPage")
+@model IReadOnlyList<HealthCare_Portal.Models.Appointment>
+@{ ViewData["Title"] = "Patient Medical History"; }
+<section class="role-page dashboard-page"><div class="container-xl">
+    <partial name="_Breadcrumb" />
+    <div class="portal-heading"><h2>Patient Medical History</h2></div>
+    <div class="patient-dashboard"><partial name="_Sidebar" /><main class="dashboard-main">
+        <div class="dash-panel">
+            <form asp-action="MedicalHistory" method="get" class="d-flex gap-2 mb-3">
+                <input class="form-control" name="search" value="@ViewData["Search"]" aria-label="Patient name or code" placeholder="Patient name or code" />
+                <button class="btn btn-primary">Search</button>
+            </form>
+            @if (Model.Count == 0) { <p>No patients match your search.</p> }
+            else
+            {
+                <div class="table-shell"><table class="staff-table admin-table">
+                    <thead><tr><th>Patient</th><th>Patient code</th><th>History</th></tr></thead>
+                    <tbody>
+                        @foreach (var patient in Model)
+                        {
+                            <tr><td>@patient.PatientName</td><td>@patient.PatientCode</td>
+                                <td><a asp-action="PatientDetails" asp-route-id="@patient.PatientId">View Details</a></td></tr>
+                        }
+                    </tbody>
+                </table></div>
+            }
+        </div>
+    </main></div>
+</div></section>

@@ -1,1 +1,53 @@
-@{ ViewData["Title"] = "Doctor schedule"; } @await Html.PartialAsync("_DoctorPage")
+@using HealthCare_Portal.Models
+@model IReadOnlyList<DoctorSchedule>
+@{
+    var date = (DateTime)ViewData["Date"]!;
+    var slots = (IReadOnlyList<AppointmentSlot>)ViewData["Slots"]!;
+    var booked = (IReadOnlyList<Appointment>)ViewData["Booked"]!;
+    var rows = Model.Append(new DoctorSchedule { DayOfWeek = 1, StartTime = TimeSpan.FromHours(9), EndTime = TimeSpan.FromHours(17), SlotDurationMinutes = 30, IsActive = true });
+}
+@{ ViewData["Title"] = "My Schedule"; }
+<section class="role-page dashboard-page"><div class="container-xl">
+    <partial name="_Breadcrumb" />
+    <div class="portal-heading"><h2>My Schedule</h2></div>
+    <div class="patient-dashboard"><partial name="_Sidebar" /><main class="dashboard-main">
+        <div class="dash-panel">
+            @if (TempData["ErrorMessage"] is string error) { <p class="alert alert-danger" role="alert">@error</p> }
+            @if (TempData["SuccessMessage"] is string success) { <p class="alert alert-success" role="status">@success</p> }
+            @if (Model.Count == 0) { <p>No working hours configured.</p> }
+            @foreach (var row in rows)
+            {
+                <form asp-action="SaveSchedule" method="post" class="row g-2 mb-3 align-items-end">
+                    <input type="hidden" name="Id" value="@row.ScheduleId" />
+                    <label class="col-md">Working day<select class="form-select" name="DayOfWeek">
+                        @for (var day = 1; day <= 7; day++)
+                        {
+                            <option value="@day" selected="@(row.DayOfWeek == day)">@((DayOfWeek)(day % 7))</option>
+                        }
+                    </select></label>
+                    <label class="col-md">Start<input class="form-control" type="time" name="StartTime" value="@row.StartTime.ToString(@"hh\:mm")" required /></label>
+                    <label class="col-md">End<input class="form-control" type="time" name="EndTime" value="@row.EndTime.ToString(@"hh\:mm")" required /></label>
+                    <label class="col-md">Break start<input class="form-control" type="time" name="BreakStartTime" value="@row.BreakStartTime?.ToString(@"hh\:mm")" /></label>
+                    <label class="col-md">Break end<input class="form-control" type="time" name="BreakEndTime" value="@row.BreakEndTime?.ToString(@"hh\:mm")" /></label>
+                    <label class="col-md">Minutes<input class="form-control" type="number" min="1" max="480" name="SlotDurationMinutes" value="@row.SlotDurationMinutes" required /></label>
+                    <label class="col-auto"><input type="checkbox" name="IsActive" value="true" checked="@row.IsActive" /> Active</label>
+                    <input type="hidden" name="IsActive" value="false" />
+                    <div class="col-auto"><button class="btn btn-primary">@(row.ScheduleId == 0 ? "Add hours" : "Save hours")</button></div>
+                </form>
+            }
+            <form asp-action="Schedule" method="get" class="d-flex gap-2 align-items-end mb-3">
+                <label>Slot date<input class="form-control" type="date" name="date" value="@date.ToString("yyyy-MM-dd")" required /></label>
+                <button class="btn btn-outline-primary">Show slots</button>
+            </form>
+            <h3>Booked slots</h3>
+            @if (booked.Count == 0) { <p>No bookings for this date.</p> }
+            @foreach (var booking in booked)
+            {
+                <p><a asp-action="AppointmentDetails" asp-route-id="@booking.AppointmentId">@date.Add(booking.StartTime).ToString("HH:mm") – @date.Add(booking.EndTime).ToString("HH:mm")</a> (@booking.AppointmentStatus)</p>
+            }
+            <h3>Available slots</h3>
+            @if (slots.Count == 0) { <p>No available slots for this date.</p> }
+            @foreach (var slot in slots) { <p>@slot.FormattedSlot</p> }
+        </div>
+    </main></div>
+</div></section>

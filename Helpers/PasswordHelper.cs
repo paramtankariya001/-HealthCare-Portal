@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 namespace HealthCare_Portal.Helpers;
 public static class PasswordHelper
 {
+    public static string Stamp(string hash) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(hash)));
+
     public static string Hash(string password)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(password);

@@ -1,1 +1,33 @@
-@{ ViewData["Title"] = "Doctor availability"; } @await Html.PartialAsync("_ReceptionistPage")
+@using HealthCare_Portal.Models
+@{
+    ViewData["Title"] = "Doctor availability";
+    var doctors = (IReadOnlyList<Doctor>)ViewData["Doctors"]!;
+    var selectedDoctor = ViewData["SelectedDoctorId"] as int?;
+    var date = (DateTime)ViewData["SelectedDate"]!;
+    var slots = ViewData["Slots"] as IReadOnlyList<AppointmentSlot> ?? Array.Empty<AppointmentSlot>();
+}
+<section class="role-page dashboard-page"><div class="container-xl">
+    <partial name="_Breadcrumb" />
+    <div class="portal-heading"><h2>Doctor availability</h2></div>
+    <div class="patient-dashboard"><partial name="_Sidebar" /><main class="dashboard-main">
+        <div class="dash-panel">
+            <form asp-action="DoctorAvailability" method="get" class="d-flex gap-2 mb-3 align-items-end">
+                <label>Doctor<select class="form-select" name="doctorId" required>
+                    <option value="">Select a doctor</option>
+                    @foreach (var doctor in doctors)
+                    {
+                        <option value="@doctor.DoctorId" selected="@(doctor.DoctorId == selectedDoctor)">@doctor.FirstName @doctor.LastName</option>
+                    }
+                </select></label>
+                <label>Date<input class="form-control" type="date" name="date" value="@date.ToString("yyyy-MM-dd")" required /></label>
+                <button class="btn btn-primary">Show slots</button>
+            </form>
+            @if (selectedDoctor.HasValue)
+            {
+                <h3>Available slots</h3>
+                @if (slots.Count == 0) { <p>No available slots for this date.</p> }
+                @foreach (var slot in slots) { <p>@slot.FormattedSlot</p> }
+            }
+        </div>
+    </main></div>
+</div></section>

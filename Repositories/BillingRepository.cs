@@ -7,7 +7,7 @@ using HealthCare_Portal.ViewModels;
 
 namespace HealthCare_Portal.Repositories;
 
-public sealed class BillingRepository(DbHelper db) : IBillingRepository
+public sealed class BillingRepository(DbHelper db, DbConnectionFactory factory) : IBillingRepository
 {
     public async Task<long> CreateBillAsync(
         string invoiceNumber,
@@ -54,29 +54,46 @@ public sealed class BillingRepository(DbHelper db) : IBillingRepository
             DbHelper.Parameter("@CreatedByUserId", createdByUserId)
         };
 
-        var result = await db.ExecuteScalarAsync("dbo.usp_Bill_Create", parameters, ct);
-        return Convert.ToInt64(result);
+        await using var connection = factory.CreateConnection();
+        await connection.OpenAsync(ct);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(ct);
+        if (appointmentId.HasValue)
+        {
+            // Serialize billing for the same appointment before the procedure checks for an existing bill.
+            await using var guard = connection.CreateCommand();
+            guard.Transaction = transaction;
+            guard.CommandText = """
+                IF NOT EXISTS (SELECT 1 FROM dbo.Appointments WITH (UPDLOCK,HOLDLOCK)
+                    WHERE AppointmentId=@appointment AND PatientId=@patient AND DoctorId=@doctor)
+                    THROW 53008, 'Invalid appointment for billing.', 1;
+                """;
+            guard.Parameters.AddWithValue("@appointment", appointmentId.Value);
+            guard.Parameters.AddWithValue("@patient", patientId);
+            guard.Parameters.AddWithValue("@doctor", (object?)doctorId ?? DBNull.Value);
+            await guard.ExecuteNonQueryAsync(ct);
+        }
+        await using var command = new SqlCommand("dbo.usp_Bill_Create", connection, transaction)
+            { CommandType = CommandType.StoredProcedure };
+        command.Parameters.AddRange(parameters);
+        var billId = Convert.ToInt64(await command.ExecuteScalarAsync(ct));
+        await transaction.CommitAsync(ct);
+        return billId;
     }
 
-    public async Task<Bill?> GetByIdAsync(long id, CancellationToken ct = default)
+    public Task<Bill?> GetByIdAsync(long id, CancellationToken ct = default) =>
+        ReadInvoiceAsync("dbo.usp_Bill_GetById", DbHelper.Parameter("@BillId", id), ct);
+
+    public Task<Bill?> GetByInvoiceNumberAsync(string invoiceNumber, CancellationToken ct = default) =>
+        ReadInvoiceAsync("dbo.usp_Bill_GetInvoice", DbHelper.Parameter("@InvoiceNumber", invoiceNumber), ct);
+
+    private async Task<Bill?> ReadInvoiceAsync(string procedure, SqlParameter key, CancellationToken ct)
     {
-        var rows = await db.ExecuteStoredProcedureAsync("dbo.usp_Bill_GetById", new[] { DbHelper.Parameter("@BillId", id) }, ct);
-        if (rows.Count == 0) return null;
-
-        var bill = MapBill(rows[0]);
-        bill.Items = rows
-            .Where(r => r.ContainsKey("BillItemId") && r["BillItemId"] != null && r["BillItemId"] != DBNull.Value)
-            .Select(MapBillItem)
-            .ToList();
-
-        // Also fetch payments for this bill
-        bill.Payments = (await GetPaymentsByBillAsync(id, ct)).ToList();
-        return bill;
-    }
-
-    public async Task<Bill?> GetByInvoiceNumberAsync(string invoiceNumber, CancellationToken ct = default)
-    {
-        var rows = await db.ExecuteStoredProcedureAsync("dbo.usp_Bill_GetInvoice", new[] { DbHelper.Parameter("@InvoiceNumber", invoiceNumber) }, ct);
+        // Keep the invoice totals and its subsequent payment-history read on the same financial state.
+        using var scope = new System.Transactions.TransactionScope(
+            System.Transactions.TransactionScopeOption.Required,
+            new System.Transactions.TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.Serializable },
+            System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+        var rows = await db.ExecuteStoredProcedureAsync(procedure, new[] { key }, ct);
         if (rows.Count == 0) return null;
 
         var bill = MapBill(rows[0]);
@@ -86,6 +103,7 @@ public sealed class BillingRepository(DbHelper db) : IBillingRepository
             .ToList();
 
         bill.Payments = (await GetPaymentsByBillAsync(bill.BillId, ct)).ToList();
+        scope.Complete();
         return bill;
     }
 
@@ -122,8 +140,13 @@ public sealed class BillingRepository(DbHelper db) : IBillingRepository
             DbHelper.Parameter("@Notes", notes)
         };
 
-        var result = await db.ExecuteScalarAsync("dbo.usp_Payment_Create", parameters, ct);
-        return Convert.ToInt64(result);
+        // Handle write errors in the billing service without logging SQL messages containing transaction references.
+        await using var connection = factory.CreateConnection();
+        await connection.OpenAsync(ct);
+        await using var command = new SqlCommand("dbo.usp_Payment_Create", connection)
+            { CommandType = CommandType.StoredProcedure };
+        command.Parameters.AddRange(parameters);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(ct));
     }
 
     public async Task<IReadOnlyList<Payment>> GetPaymentsByBillAsync(long billId, CancellationToken ct = default)

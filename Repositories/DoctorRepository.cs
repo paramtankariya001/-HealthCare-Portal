@@ -114,7 +114,11 @@ public sealed class DoctorRepository(DbHelper db, DbConnectionFactory connection
 
     public async Task<bool> UpdateAsync(Doctor doctor, CancellationToken ct = default)
     {
-        await db.ExecuteNonQueryAsync("dbo.usp_Doctor_Update", new[] {
+        await using var connection = connectionFactory.CreateConnection();
+        await connection.OpenAsync(ct);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await using var command = new SqlCommand("dbo.usp_Doctor_Update", connection, transaction) { CommandType = CommandType.StoredProcedure };
+        command.Parameters.AddRange(new[] {
             DbHelper.Parameter("@DoctorId", doctor.DoctorId),
             DbHelper.Parameter("@FirstName", doctor.FirstName.Trim()),
             DbHelper.Parameter("@LastName", doctor.LastName?.Trim()),
@@ -126,7 +130,13 @@ public sealed class DoctorRepository(DbHelper db, DbConnectionFactory connection
             DbHelper.Parameter("@ExperienceYears", doctor.ExperienceYears),
             DbHelper.Parameter("@ConsultationFee", doctor.ConsultationFee),
             DbHelper.Parameter("@AboutDoctor", doctor.AboutDoctor?.Trim())
-        }, ct);
+        });
+        await command.ExecuteNonQueryAsync(ct);
+        await using var birthDateCommand = new SqlCommand("UPDATE dbo.Doctors SET DateOfBirth=@DateOfBirth WHERE DoctorId=@DoctorId", connection, transaction);
+        birthDateCommand.Parameters.Add(DbHelper.Parameter("@DateOfBirth", doctor.DateOfBirth?.Date));
+        birthDateCommand.Parameters.Add(DbHelper.Parameter("@DoctorId", doctor.DoctorId));
+        await birthDateCommand.ExecuteNonQueryAsync(ct);
+        await transaction.CommitAsync(ct);
         return true;
     }
 

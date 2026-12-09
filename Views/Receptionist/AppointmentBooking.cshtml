@@ -43,6 +43,7 @@
                         @Html.AntiForgeryToken()
                         <input type="hidden" asp-for="DepartmentId" id="departmentIdInput" />
                         <input type="hidden" asp-for="StartTime" id="startTimeInput" />
+                        <input type="hidden" asp-for="EndTime" id="endTimeInput" />
 
                         <div class="row g-3 mb-4">
                             <div class="col-md-6">
@@ -112,6 +113,7 @@
             const dateInput = document.getElementById('appointmentDate');
             const deptInput = document.getElementById('departmentIdInput');
             const startTimeInput = document.getElementById('startTimeInput');
+            const endTimeInput = document.getElementById('endTimeInput');
             const slotsContainer = document.getElementById('slotsContainer');
             const slotStatusText = document.getElementById('slotStatusText');
 
@@ -122,6 +124,7 @@
                         slotButtons.forEach(b => b.classList.remove('active'));
                         this.classList.add('active');
                         startTimeInput.value = this.getAttribute('data-start');
+                        endTimeInput.value = this.getAttribute('data-end');
                         document.getElementById('slotValidationError').innerText = '';
                     });
                 });
@@ -130,6 +133,8 @@
             async function loadSlots() {
                 const docId = docSelect.value;
                 const dateVal = dateInput.value;
+                startTimeInput.value = '';
+                endTimeInput.value = '';
 
                 if (!docId || !dateVal) {
                     slotsContainer.innerHTML = '<div class="text-muted p-3 bg-light rounded text-center w-100">Please choose a doctor and date.</div>';
@@ -147,7 +152,8 @@
                 slotsContainer.innerHTML = '<div class="text-muted p-3 bg-light rounded text-center w-100"><span class="spinner-border spinner-border-sm me-2"></span>Loading slots...</div>';
 
                 try {
-                    const res = await fetch(`/Patient/GetAvailableSlots?doctorId=${docId}&date=${dateVal}`);
+                    const res = await fetch(`/Receptionist/GetAvailableSlots?doctorId=${docId}&date=${dateVal}`);
+                    if (!res.ok) throw new Error('Availability request failed');
                     const slots = await res.json();
 
                     if (!slots || slots.length === 0) {

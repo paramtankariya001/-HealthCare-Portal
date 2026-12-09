@@ -7,6 +7,7 @@ public sealed class BillViewModel
     [Range(1, int.MaxValue, ErrorMessage = "Please select a valid patient.")]
     public int PatientId { get; set; }
 
+    public Guid RequestId { get; set; }
     public string? PatientName { get; set; }
     public string? PatientCode { get; set; }
 

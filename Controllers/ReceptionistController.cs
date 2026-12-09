@@ -188,6 +188,19 @@ public class ReceptionistController(
         return RedirectToAction(nameof(AppointmentManagement));
     }
 
+    [HttpGet]
+    public async Task<IActionResult> GetAvailableSlots(int doctorId, DateTime date, CancellationToken cancellationToken)
+    {
+        var slots = await appointments.GetAvailableSlotsAsync(doctorId, date, cancellationToken);
+        if (!slots.Success) return StatusCode(503);
+        return Json(slots.Data!.Select(slot => new
+        {
+            slotStart = slot.SlotStart.ToString(@"hh\:mm\:ss"),
+            slotEnd = slot.SlotEnd.ToString(@"hh\:mm\:ss"),
+            formatted = slot.FormattedSlot
+        }));
+    }
+
     public async Task<IActionResult> DoctorAvailability(int? doctorId, DateTime? date, CancellationToken cancellationToken)
     {
         var allDocs = (await doctors.GetAllAsync(cancellationToken)).Data ?? Array.Empty<Doctor>();
@@ -198,6 +211,7 @@ public class ReceptionistController(
         if (doctorId.HasValue)
         {
             var slotsResult = await appointments.GetAvailableSlotsAsync(doctorId.Value, date ?? DateTime.Today, cancellationToken);
+            if (!slotsResult.Success) return StatusCode(503);
             ViewData["Slots"] = slotsResult.Data ?? Array.Empty<AppointmentSlot>();
         }
 
@@ -222,6 +236,7 @@ public class ReceptionistController(
         var model = new BillViewModel
         {
             PatientId = patientId ?? 0,
+            RequestId = Guid.NewGuid(),
             AppointmentId = appointmentId
         };
 
@@ -238,22 +253,21 @@ public class ReceptionistController(
         if (appointmentId.HasValue && appointmentId.Value > 0)
         {
             var aRes = await appointments.GetByIdAsync(appointmentId.Value, cancellationToken);
-            if (aRes.Success && aRes.Data != null)
-            {
-                model.PatientId = aRes.Data.PatientId;
-                model.PatientName = aRes.Data.PatientName;
-                model.PatientCode = aRes.Data.PatientCode;
-                model.DoctorId = aRes.Data.DoctorId;
-                model.DoctorName = aRes.Data.DoctorName;
+            if (!aRes.Success || aRes.Data == null) return NotFound();
+            if (patientId.HasValue && patientId != aRes.Data.PatientId) return BadRequest();
 
-                model.BillItems.Add(new BillItemViewModel
-                {
-                    ServiceName = "Doctor Consultation",
-                    Description = $"Consultation with {aRes.Data.DoctorName}",
-                    Quantity = 1,
-                    UnitPrice = aRes.Data.ConsultationFee
-                });
-            }
+            model.PatientId = aRes.Data.PatientId;
+            model.PatientName = aRes.Data.PatientName;
+            model.PatientCode = aRes.Data.PatientCode;
+            model.DoctorId = aRes.Data.DoctorId;
+            model.DoctorName = aRes.Data.DoctorName;
+            model.BillItems.Add(new BillItemViewModel
+            {
+                ServiceName = "Doctor Consultation",
+                Description = $"Consultation with {aRes.Data.DoctorName}",
+                Quantity = 1,
+                UnitPrice = aRes.Data.ConsultationFee
+            });
         }
 
         if (model.BillItems.Count == 0)
@@ -313,6 +327,7 @@ public class ReceptionistController(
         var bill = billRes.Data;
         var model = new PaymentViewModel
         {
+            RequestId = Guid.NewGuid(),
             BillId = bill.BillId,
             InvoiceNumber = bill.InvoiceNumber,
             PatientId = bill.PatientId,
@@ -330,18 +345,30 @@ public class ReceptionistController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Payment(PaymentViewModel model, CancellationToken cancellationToken)
     {
-        if (!ModelState.IsValid)
-            return View(model);
+        if (!ModelState.IsValid) return await PaymentErrorView(model, cancellationToken);
 
         var result = await billing.RecordPaymentAsync(model, cancellationToken);
         if (!result.Success)
         {
             TempData["ErrorMessage"] = result.Message;
-            return View(model);
+            return await PaymentErrorView(model, cancellationToken);
         }
 
         TempData["SuccessMessage"] = result.Message;
         return RedirectToAction(nameof(InvoiceDetails), new { id = model.BillId });
+    }
+
+    private async Task<IActionResult> PaymentErrorView(PaymentViewModel model, CancellationToken ct)
+    {
+        var bill = (await billing.GetByIdAsync(model.BillId, ct)).Data;
+        if (bill is null) return NotFound();
+        model.InvoiceNumber = bill.InvoiceNumber;
+        model.PatientName = bill.PatientName;
+        model.PatientId = bill.PatientId;
+        model.TotalAmount = bill.GrandTotal;
+        model.PaidAmount = bill.PaidAmount;
+        model.RemainingBalance = bill.BalanceAmount;
+        return View("Payment", model);
     }
 
     [HttpGet]

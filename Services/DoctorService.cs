@@ -157,6 +157,7 @@ public sealed class DoctorService(IDoctorRepository repository, ILogger<DoctorSe
                 FirstName = model.FirstName.Trim(),
                 LastName = model.LastName?.Trim(),
                 Gender = model.Gender,
+                DateOfBirth = model.DateOfBirth,
                 Phone = model.Phone.Trim(),
                 Email = model.Email.Trim(),
                 Qualification = model.Qualification.Trim(),

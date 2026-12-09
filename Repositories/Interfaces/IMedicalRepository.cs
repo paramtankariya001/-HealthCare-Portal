@@ -23,6 +23,7 @@ public interface IMedicalRepository
     Task<MedicalTest?> GetMedicalTestByIdAsync(long medicalTestId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MedicalTest>> GetMedicalTestsByPatientAsync(int patientId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<MedicalTest>> GetMedicalTestsByDoctorAsync(int doctorId, CancellationToken cancellationToken = default);
-    Task<bool> UpdateMedicalTestStatusAsync(long medicalTestId, string status, CancellationToken cancellationToken = default);
+    Task<bool> UpdateMedicalTestStatusAsync(long medicalTestId, int doctorId, string status, CancellationToken cancellationToken = default);
+    Task<bool> SaveTestResultAsync(long id, int doctorId, long expectedTicks, string summary, string? filePath, CancellationToken ct);
     Task<MedicalTestReport?> GetMedicalTestReportAsync(long medicalTestId, CancellationToken cancellationToken = default);
 }

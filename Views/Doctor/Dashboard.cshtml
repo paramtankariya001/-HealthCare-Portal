@@ -7,7 +7,9 @@
 
     var todayAppts = appointments.Where(a => a.AppointmentDate.Date == DateTime.Today).ToList();
     var pendingCount = appointments.Count(a => a.AppointmentStatus == "Pending" || a.AppointmentStatus == "Confirmed" || a.AppointmentStatus == "Checked-In");
-    var nextAppt = todayAppts.FirstOrDefault(a => a.AppointmentStatus != "Cancelled" && a.AppointmentStatus != "Completed");
+    var nextAppt = appointments.Where(a => a.AppointmentDate.Date.Add(a.EndTime) > DateTime.Now &&
+        a.AppointmentStatus is not ("Cancelled" or "Completed" or "No Show"))
+        .OrderBy(a => a.AppointmentDate).ThenBy(a => a.StartTime).FirstOrDefault();
     var docName = doctor != null ? $"Dr. {doctor.FirstName} {doctor.LastName}" : "Doctor";
     var initials = doctor != null ? (!string.IsNullOrWhiteSpace(doctor.FirstName) ? doctor.FirstName[..1] : "D") + (!string.IsNullOrWhiteSpace(doctor.LastName) ? doctor.LastName[..1] : "R") : "DR";
 }
@@ -57,7 +59,7 @@
                         <div>
                             <small>Today's appointments</small>
                             <strong>@(stats.GetValueOrDefault("TodayAppointments", todayAppts.Count).ToString("D2"))</strong>
-                            <a href="/Doctor/Appointments">View schedule</a>
+                            <a href="/Doctor/Schedule">My Schedule</a>
                         </div>
                     </div>
                     <div class="dash-stat">
@@ -65,7 +67,7 @@
                         <div>
                             <small>Pending queue</small>
                             <strong>@pendingCount.ToString("D2")</strong>
-                            <a href="/Doctor/Appointments">Review queue</a>
+                            <a href="/Doctor/Appointments?period=upcoming">Upcoming appointments</a>
                         </div>
                     </div>
                     <div class="dash-stat">
@@ -73,7 +75,7 @@
                         <div>
                             <small>Completed visits</small>
                             <strong>@(stats.GetValueOrDefault("CompletedAppointments", appointments.Count(a => a.AppointmentStatus == "Completed")).ToString("D2"))</strong>
-                            <a href="/Doctor/Appointments">History</a>
+                            <a href="/Doctor/MedicalHistory">Patient Medical History</a>
                         </div>
                     </div>
                     <div class="dash-stat">
@@ -143,7 +145,7 @@
                             </a>
                             <a href="/Doctor/MedicalTests">
                                 <i class="bi bi-eyedropper lilac-text"></i>
-                                <span>Medical tests<small>Diagnostics and lab requests</small></span>
+                                <span>Medical tests<small>@(ViewData["LatestTest"] is MedicalTest latest ? $"{latest.TestName}: {latest.DisplayStatus}" : "Diagnostics and lab requests")</small></span>
                             </a>
                             <a href="/Doctor/Profile">
                                 <i class="bi bi-person-vcard yellow-text"></i>
@@ -159,7 +161,7 @@
                             <span class="eyebrow">Patient queue</span>
                             <h3>Today's appointments (@todayAppts.Count)</h3>
                         </div>
-                        <a class="text-link" href="/Doctor/Appointments">See all</a>
+                        <a class="text-link" href="/Doctor/Appointments?period=today">See all</a>
                     </div>
                     <div class="table-shell mt-2">
                         <table class="staff-table admin-table">

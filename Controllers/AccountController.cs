@@ -13,6 +13,7 @@ public sealed class AccountController(IUserService userService, SessionHelper se
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Login(LoginViewModel model, string? returnUrl = null, CancellationToken cancellationToken = default)
     {
+        session.ClearSession(deleteCookie: false);
         if (!ModelState.IsValid) return View(model);
         var result = await userService.LoginAsync(model.Username, model.Password, cancellationToken);
         if (!result.Success || result.Data is null)
@@ -37,7 +38,7 @@ public sealed class AccountController(IUserService userService, SessionHelper se
             ModelState.AddModelError(string.Empty, "Your account role is not configured.");
             return View(model);
         }
-        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)) return LocalRedirect(returnUrl);
+
         return RedirectToAction("Dashboard", destination);
     }
 
@@ -60,14 +61,6 @@ public sealed class AccountController(IUserService userService, SessionHelper se
             return View(model);
         }
         TempData["SuccessMessage"] = result.Message;
-        return RedirectToAction(nameof(Login));
-    }
-
-    [HttpGet]
-    [ActionName("Logout")]
-    public IActionResult LogoutGet()
-    {
-        session.ClearSession();
         return RedirectToAction(nameof(Login));
     }
 

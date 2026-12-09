@@ -55,6 +55,7 @@
 
                         <form method="post" action="/Doctor/RequestMedicalTest">
                             @Html.AntiForgeryToken()
+                            <input type="hidden" name="requestId" value="@Guid.NewGuid()" />
                             <input type="hidden" name="appointmentId" value="@appt.AppointmentId" />
 
                             <div class="row g-3 mb-3">
@@ -67,7 +68,7 @@
                                     <select name="priority" class="form-select">
                                         <option value="Normal">Normal</option>
                                         <option value="Urgent">Urgent</option>
-                                        <option value="Routine">Routine</option>
+                                        <option value="Critical">Critical</option>
                                     </select>
                                 </div>
                                 <div class="col-md-4">
@@ -99,7 +100,7 @@
                                     <th>Code</th>
                                     <th>Patient</th>
                                     <th>Test Name</th>
-                                    <th>Date</th>
+                                    <th>Requesting doctor</th><th>Requested</th><th>Appointment</th><th>Test date</th>
                                     <th>Priority</th>
                                     <th>Status</th>
                                     <th>Actions</th>
@@ -109,7 +110,7 @@
                                 @if (Model == null || Model.Count == 0)
                                 {
                                     <tr>
-                                        <td colspan="7" class="text-center py-4 text-muted">No medical test requests found.</td>
+                                        <td colspan="10" class="text-center py-4 text-muted">No medical test requests found.</td>
                                     </tr>
                                 }
                                 else
@@ -121,11 +122,12 @@
                                             <td><strong>@test.TestCode</strong></td>
                                             <td>@test.PatientName</td>
                                             <td>@test.TestName</td>
+                                            <td>@ViewData["OrderingDoctor"]</td><td>@test.RequestedAt.ToString("dd MMM yyyy")</td><td>@test.AppointmentId</td>
                                             <td>@test.TestDate.ToString("dd MMM yyyy")</td>
                                             <td>
                                                 <span class="badge @(test.Priority == "Urgent" ? "bg-danger" : "bg-secondary")">@test.Priority</span>
                                             </td>
-                                            <td><span class="status-badge @statusClass">@test.TestStatus</span></td>
+                                            <td><span class="status-badge @statusClass">@test.DisplayStatus</span></td>
                                             <td>
                                                 <a class="table-action" href="/Doctor/TestDetails/@test.MedicalTestId">View</a>
                                             </td>

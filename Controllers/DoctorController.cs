@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using HealthCare_Portal.Repositories;
+using System.ComponentModel.DataAnnotations;
 using HealthCare_Portal.Filters;
 using HealthCare_Portal.Helpers;
 using HealthCare_Portal.Models;
@@ -14,7 +17,8 @@ public class DoctorController(
     IAppointmentService appointments,
     IPatientService patients,
     IMedicalService medical,
-    INotificationService notifications) : Controller
+    INotificationService notifications,
+    AdminRepository schedules) : Controller
 {
     public async Task<IActionResult> Dashboard(CancellationToken cancellationToken)
     {
@@ -25,6 +29,8 @@ public class DoctorController(
         var apptsResult = await appointments.GetByDoctorAsync(doctorId.Value, cancellationToken);
         var statsResult = await doctors.GetDashboardStatsAsync(doctorId.Value, cancellationToken);
 
+        var tests = await medical.GetMedicalTestsByDoctorAsync(doctorId.Value, cancellationToken);
+        ViewData["LatestTest"] = tests.Data?.MaxBy(t => t.UpdatedAt ?? t.RequestedAt);
         ViewData["Doctor"] = docResult.Data;
         ViewData["Appointments"] = apptsResult.Data ?? Array.Empty<Appointment>();
         ViewData["Stats"] = statsResult.Data ?? new Dictionary<string, int>();
@@ -41,14 +47,60 @@ public class DoctorController(
         return docResult.Success ? View(docResult.Data) : NotFound();
     }
 
-    public IActionResult Schedule() => View();
+    [HttpGet]
+    public async Task<IActionResult> Schedule(DateTime? date, CancellationToken cancellationToken)
+    {
+        if (session.GetDoctorId() is not int doctorId) return RedirectToAction("AccessDenied", "Account");
+        var selectedDate = date?.Date ?? DateTime.Today;
+        var slots = await appointments.GetAvailableSlotsAsync(doctorId, selectedDate, cancellationToken);
+        var booked = await appointments.GetByDoctorAsync(doctorId, cancellationToken);
+        if (!slots.Success || !booked.Success) return StatusCode(503);
+        ViewData["Date"] = selectedDate;
+        ViewData["Slots"] = slots.Data;
+        ViewData["Booked"] = booked.Data!.Where(a => a.AppointmentDate.Date == selectedDate &&
+            a.AppointmentStatus is not ("Cancelled" or "No Show")).OrderBy(a => a.StartTime).ToList();
+        try { return View(await schedules.GetDoctorScheduleAsync(doctorId)); }
+        catch (SqlException) { return StatusCode(503); }
+    }
 
-    public async Task<IActionResult> Appointments(CancellationToken cancellationToken)
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveSchedule([Bind("Id,DayOfWeek,StartTime,EndTime,BreakStartTime,BreakEndTime,SlotDurationMinutes,IsActive")] AdminRecordForm form)
+    {
+        if (session.GetDoctorId() is not int doctorId) return RedirectToAction("AccessDenied", "Account");
+        form.DoctorId = doctorId;
+        form.Module = "Schedules";
+        var errors = form.Validate(new ValidationContext(form)).Select(error => error.ErrorMessage).ToList();
+        if (!ModelState.IsValid || form.Id < 0 || errors.Count > 0)
+        {
+            TempData["ErrorMessage"] = errors.Count > 0 ? string.Join(" ", errors) : "Enter valid schedule values.";
+            return RedirectToAction(nameof(Schedule));
+        }
+
+        try
+        {
+            await schedules.SaveDoctorScheduleAsync(doctorId, form);
+            TempData["SuccessMessage"] = "Schedule saved.";
+        }
+        catch (InvalidOperationException ex) { TempData["ErrorMessage"] = ex.Message; }
+        catch (SqlException) { TempData["ErrorMessage"] = "The schedule could not be saved. Please try again."; }
+        return RedirectToAction(nameof(Schedule));
+    }
+
+    public async Task<IActionResult> Appointments(string? period, CancellationToken cancellationToken)
     {
         var doctorId = session.GetDoctorId();
         if (!doctorId.HasValue) return RedirectToAction("AccessDenied", "Account");
 
         var appts = (await appointments.GetByDoctorAsync(doctorId.Value, cancellationToken)).Data ?? Array.Empty<Appointment>();
+        appts = period switch
+        {
+            "today" => appts.Where(a => a.AppointmentDate.Date == DateTime.Today).ToList(),
+            "upcoming" => appts.Where(a => a.AppointmentDate.Date.Add(a.EndTime) > DateTime.Now &&
+                a.AppointmentStatus is not ("Cancelled" or "Completed" or "No Show"))
+                .OrderBy(a => a.AppointmentDate).ThenBy(a => a.StartTime).ToList(),
+            _ => appts
+        };
         ViewData["Appointments"] = appts;
         return View(appts);
     }
@@ -117,10 +169,12 @@ public class DoctorController(
         var doctorId = session.GetDoctorId();
         if (!doctorId.HasValue) return RedirectToAction("AccessDenied", "Account");
 
+        var appointment = await appointments.GetByIdAsync(model.AppointmentId, cancellationToken);
+        if (!appointment.Success || appointment.Data?.DoctorId != doctorId.Value) return NotFound();
+
         if (!ModelState.IsValid)
         {
-            var apptResult = await appointments.GetByIdAsync(model.AppointmentId, cancellationToken);
-            ViewData["Appointment"] = apptResult.Data;
+            ViewData["Appointment"] = appointment.Data;
             return View(model);
         }
 
@@ -177,10 +231,12 @@ public class DoctorController(
         var doctorId = session.GetDoctorId();
         if (!doctorId.HasValue) return RedirectToAction("AccessDenied", "Account");
 
+        var appointment = await appointments.GetByIdAsync(model.AppointmentId, cancellationToken);
+        if (!appointment.Success || appointment.Data?.DoctorId != doctorId.Value) return NotFound();
+
         if (!ModelState.IsValid)
         {
-            var apptResult = await appointments.GetByIdAsync(model.AppointmentId, cancellationToken);
-            ViewData["Appointment"] = apptResult.Data;
+            ViewData["Appointment"] = appointment.Data;
             return View(model);
         }
 
@@ -237,6 +293,9 @@ public class DoctorController(
 
         var testsResult = await medical.GetMedicalTestsByDoctorAsync(doctorId.Value, cancellationToken);
         var tests = testsResult.Data ?? Array.Empty<MedicalTest>();
+        if (!testsResult.Success) return StatusCode(503);
+        var doctor = (await doctors.GetByIdAsync(doctorId.Value, cancellationToken)).Data;
+        ViewData["OrderingDoctor"] = doctor == null ? null : $"Dr. {doctor.FirstName} {doctor.LastName}";
         ViewData["MedicalTests"] = tests;
 
         return View(tests);
@@ -244,12 +303,12 @@ public class DoctorController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> RequestMedicalTest(long appointmentId, string testName, string priority, string? instructions, DateTime testDate, CancellationToken cancellationToken)
+    public async Task<IActionResult> RequestMedicalTest(Guid requestId, long appointmentId, string testName, string priority, string? instructions, DateTime testDate, CancellationToken cancellationToken)
     {
         var doctorId = session.GetDoctorId();
         if (!doctorId.HasValue) return RedirectToAction("AccessDenied", "Account");
 
-        var result = await medical.RequestMedicalTestAsync(doctorId.Value, appointmentId, testName, priority, instructions, testDate, cancellationToken);
+        var result = await medical.RequestMedicalTestAsync(doctorId.Value, requestId, appointmentId, testName, priority, instructions, testDate, cancellationToken);
         if (!result.Success)
             TempData["ErrorMessage"] = result.Message;
         else
@@ -267,31 +326,129 @@ public class DoctorController(
         if (!result.Success || result.Data == null)
             return NotFound();
 
+        ViewData["CanManage"] = result.Data.DoctorId == doctorId.Value;
         return View(result.Data);
     }
 
-    public async Task<IActionResult> PatientDetails(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> DownloadTestReport(long id, CancellationToken cancellationToken)
+    {
+        if (session.GetDoctorId() is not int doctorId) return NotFound();
+        var result = await medical.GetMedicalTestByIdAsync(id, doctorId, cancellationToken);
+        return result.Success ? TestReportFiles.Download(result.Data?.Report?.ReportFilePath) : NotFound();
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateTestStatus(long id, string status,
+        [FromServices] HealthCare_Portal.Repositories.Interfaces.IMedicalRepository repository, CancellationToken ct)
+    {
+        if (session.GetDoctorId() is not int doctorId) return NotFound();
+        var test = await medical.GetMedicalTestByIdAsync(id, doctorId, ct);
+        if (test.Data?.DoctorId != doctorId) return NotFound();
+        try
+        {
+            if (!await repository.UpdateMedicalTestStatusAsync(id, doctorId, status ?? "", ct))
+                TempData["ErrorMessage"] = "The test no longer allows that status change.";
+            else TempData["SuccessMessage"] = "Test status updated.";
+        }
+        catch (SqlException) { TempData["ErrorMessage"] = "Could not update the test."; }
+        return RedirectToAction(nameof(TestDetails), new { id });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken, RequestSizeLimit(TestReportFiles.MaxBytes + 65536)]
+    public async Task<IActionResult> SaveTestResult(long id, long? version, string summary, IFormFile? attachment,
+        [FromServices] HealthCare_Portal.Repositories.Interfaces.IMedicalRepository repository, CancellationToken ct)
+    {
+        if (session.GetDoctorId() is not int doctorId) return NotFound();
+        var test = await medical.GetMedicalTestByIdAsync(id, doctorId, ct);
+        if (test.Data?.DoctorId != doctorId) return NotFound();
+        if (!ModelState.IsValid || version is null || version != (test.Data.UpdatedAt?.Ticks ?? 0) ||
+            test.Data.TestStatus is not ("Processing" or "Completed" or "Report Available") ||
+            string.IsNullOrWhiteSpace(summary) || summary.Length > 4000 ||
+            (attachment != null && test.Data.Report?.ReportFilePath != null))
+        {
+            TempData["ErrorMessage"] = "Result not saved. Check the current status, result notes and attachment.";
+            return RedirectToAction(nameof(TestDetails), new { id });
+        }
+        string? fileName = null;
+        try
+        {
+            if (attachment != null) fileName = await TestReportFiles.SavePdfAsync(attachment, ct);
+            if (await repository.SaveTestResultAsync(id, doctorId, version.Value, summary.Trim(), fileName, ct))
+            {
+                fileName = null;
+                TempData["SuccessMessage"] = "Result saved.";
+            }
+            else TempData["ErrorMessage"] = "The record changed. Review it before saving again.";
+        }
+        catch (InvalidDataException ex) { TempData["ErrorMessage"] = ex.Message; }
+        catch (IOException) { TempData["ErrorMessage"] = "Could not store the attachment."; }
+        catch (SqlException) { TempData["ErrorMessage"] = "Could not save the result."; }
+        finally { if (fileName != null) TestReportFiles.Discard(fileName); }
+        return RedirectToAction(nameof(TestDetails), new { id });
+    }
+
+    public async Task<IActionResult> PatientDetails(int id, DateTime? from, DateTime? to, CancellationToken cancellationToken)
     {
         var doctorId = session.GetDoctorId();
         if (!doctorId.HasValue) return RedirectToAction("AccessDenied", "Account");
 
+        var consultations = await medical.GetConsultationsByPatientAsync(id, doctorId.Value, cancellationToken);
+        if (!consultations.Success) return NotFound();
         var patientResult = await patients.GetByIdAsync(id, cancellationToken);
         if (!patientResult.Success || patientResult.Data == null)
             return NotFound();
 
-        var consultations = await medical.GetConsultationsByPatientAsync(id, doctorId.Value, cancellationToken);
         var prescriptions = await medical.GetPrescriptionsByPatientAsync(id, doctorId.Value, cancellationToken);
         var tests = await medical.GetMedicalTestsByPatientAsync(id, doctorId.Value, cancellationToken);
 
         ViewData["Patient"] = patientResult.Data;
-        ViewData["Consultations"] = consultations.Data ?? Array.Empty<Consultation>();
-        ViewData["Prescriptions"] = prescriptions.Data ?? Array.Empty<Prescription>();
-        ViewData["MedicalTests"] = tests.Data ?? Array.Empty<MedicalTest>();
+        ViewData["From"] = from?.ToString("yyyy-MM-dd");
+        ViewData["To"] = to?.ToString("yyyy-MM-dd");
+        bool InRange(DateTime date) => (!from.HasValue || date.Date >= from.Value.Date) &&
+            (!to.HasValue || date.Date <= to.Value.Date);
+        ViewData["Consultations"] = consultations.Data!.Where(c => InRange(c.ConsultationDate))
+            .OrderByDescending(c => c.ConsultationDate).ToList();
+        if (!prescriptions.Success || !tests.Success) return StatusCode(503);
+        ViewData["Prescriptions"] = prescriptions.Data!.Where(p => InRange(p.PrescriptionDate))
+            .OrderByDescending(p => p.PrescriptionDate).ToList();
+        ViewData["MedicalTests"] = tests.Data!.Where(t => InRange(t.TestDate))
+            .OrderByDescending(t => t.TestDate).ToList();
 
         return View(patientResult.Data);
     }
 
-    public IActionResult MedicalHistory() => View();
+    public async Task<IActionResult> MedicalHistory(string? search, CancellationToken cancellationToken)
+    {
+        if (session.GetDoctorId() is not int doctorId) return RedirectToAction("AccessDenied", "Account");
+        var result = await appointments.GetByDoctorAsync(doctorId, cancellationToken);
+        if (!result.Success) return StatusCode(503);
+        ViewData["Search"] = search;
+        return View(result.Data!.Where(a => a.AppointmentStatus is not ("Cancelled" or "No Show"))
+            .GroupBy(a => a.PatientId).Select(group => group.OrderByDescending(a => a.AppointmentDate).First())
+            .Where(a => string.IsNullOrWhiteSpace(search) ||
+                a.PatientName?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) == true ||
+                a.PatientCode?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) == true)
+            .OrderByDescending(a => a.AppointmentDate).ToList());
+    }
+
+    public async Task<IActionResult> ConsultationDetails(long id, CancellationToken cancellationToken)
+    {
+        if (session.GetDoctorId() is not int doctorId) return RedirectToAction("AccessDenied", "Account");
+        var appointment = await appointments.GetByIdAsync(id, cancellationToken);
+        if (!appointment.Success || appointment.Data is null) return NotFound();
+        var history = await medical.GetConsultationsByPatientAsync(appointment.Data.PatientId, doctorId, cancellationToken);
+        var consultation = history.Data?.FirstOrDefault(c => c.AppointmentId == id);
+        if (consultation is null) return NotFound();
+        ViewData["Appointment"] = appointment.Data;
+        return View(consultation);
+    }
+
+    public async Task<IActionResult> PrescriptionDetails(long id, CancellationToken cancellationToken)
+    {
+        if (session.GetDoctorId() is not int doctorId) return RedirectToAction("AccessDenied", "Account");
+        var result = await medical.GetPrescriptionByIdAsync(id, doctorId, cancellationToken);
+        return result.Data is null ? NotFound() : View(result.Data);
+    }
     public async Task<IActionResult> Notifications(CancellationToken cancellationToken)
     {
         var userId = session.GetUserId();

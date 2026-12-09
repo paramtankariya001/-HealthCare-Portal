@@ -7,7 +7,7 @@ using HealthCare_Portal.ViewModels;
 
 namespace HealthCare_Portal.Repositories;
 
-public sealed class MedicalRepository(DbHelper db) : IMedicalRepository
+public sealed class MedicalRepository(DbHelper db, DbConnectionFactory factory) : IMedicalRepository
 {
     // Consultation
     public async Task<long> CreateConsultationAsync(Consultation c, CancellationToken ct = default)
@@ -25,8 +25,30 @@ public sealed class MedicalRepository(DbHelper db) : IMedicalRepository
             DbHelper.Parameter("@FollowUpDate", c.FollowUpDate?.Date)
         };
 
-        var x = await db.ExecuteScalarAsync("dbo.usp_Consultation_Create", parameters, ct);
-        return Convert.ToInt64(x);
+        await using var connection = factory.CreateConnection();
+        await connection.OpenAsync(ct);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(ct);
+        await using var guard = connection.CreateCommand();
+        guard.Transaction = transaction;
+        guard.CommandText = """
+            SELECT 1 FROM dbo.Appointments WITH (UPDLOCK, HOLDLOCK)
+            WHERE AppointmentId=@AppointmentId AND DoctorId=@DoctorId AND PatientId=@PatientId
+              AND AppointmentStatus NOT IN ('Cancelled','No Show')
+              AND NOT EXISTS (SELECT 1 FROM dbo.Consultations WHERE AppointmentId=@AppointmentId)
+            """;
+        guard.Parameters.AddWithValue("@AppointmentId", c.AppointmentId);
+        guard.Parameters.AddWithValue("@DoctorId", c.DoctorId);
+        guard.Parameters.AddWithValue("@PatientId", c.PatientId);
+        if (await guard.ExecuteScalarAsync(ct) is null) return 0;
+
+        await using var command = new SqlCommand("dbo.usp_Consultation_Create", connection, transaction)
+        {
+            CommandType = CommandType.StoredProcedure
+        };
+        command.Parameters.AddRange(parameters);
+        var id = Convert.ToInt64(await command.ExecuteScalarAsync(ct));
+        await transaction.CommitAsync(ct);
+        return id;
     }
 
     public async Task<Consultation?> GetConsultationByAppointmentAsync(long appointmentId, CancellationToken ct = default)
@@ -168,8 +190,25 @@ public sealed class MedicalRepository(DbHelper db) : IMedicalRepository
             DbHelper.Parameter("@TestDate", testDate.Date)
         };
 
-        var x = await db.ExecuteScalarAsync("dbo.usp_MedicalTest_Create", parameters, ct);
-        return Convert.ToInt64(x);
+        await using var connection = factory.CreateConnection();
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SET XACT_ABORT ON;
+            BEGIN TRAN;
+            DECLARE @existing bigint;
+            SELECT @existing=MedicalTestId FROM dbo.MedicalTests WITH(UPDLOCK,HOLDLOCK) WHERE TestCode=@TestCode;
+            IF @existing IS NULL AND EXISTS (SELECT 1 FROM dbo.Appointments WITH(HOLDLOCK)
+                WHERE AppointmentId=@AppointmentId AND DoctorId=@DoctorId AND PatientId=@PatientId
+                AND AppointmentStatus NOT IN ('Cancelled','No Show'))
+                EXEC dbo.usp_MedicalTest_Create @TestCode,@PatientId,@DoctorId,@AppointmentId,@TestName,@Priority,@Instructions,@TestDate;
+            ELSE SELECT MedicalTestId FROM dbo.MedicalTests WHERE MedicalTestId=@existing
+                AND DoctorId=@DoctorId AND PatientId=@PatientId AND AppointmentId=@AppointmentId
+                AND TestName=@TestName AND Priority=@Priority AND TestDate=@TestDate AND ISNULL(Instructions,'')=ISNULL(@Instructions,'');
+            COMMIT;
+            """;
+        command.Parameters.AddRange(parameters);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(ct));
     }
 
     public async Task<MedicalTest?> GetMedicalTestByIdAsync(long medicalTestId, CancellationToken ct = default)
@@ -196,12 +235,54 @@ public sealed class MedicalRepository(DbHelper db) : IMedicalRepository
         return rows.Select(MapMedicalTest).ToList();
     }
 
-    public async Task<bool> UpdateMedicalTestStatusAsync(long medicalTestId, string status, CancellationToken ct = default)
+    public async Task<bool> UpdateMedicalTestStatusAsync(long medicalTestId, int doctorId, string status, CancellationToken ct = default)
     {
-        await db.ExecuteNonQueryAsync("dbo.usp_MedicalTest_UpdateStatus", new[] {
-            DbHelper.Parameter("@MedicalTestId", medicalTestId),
-            DbHelper.Parameter("@TestStatus", status)
-        }, ct);
+        await using var connection = factory.CreateConnection();
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE dbo.MedicalTests SET TestStatus=@status, UpdatedAt=SYSDATETIME()
+            WHERE MedicalTestId=@id AND DoctorId=@doctor AND NOT EXISTS
+              (SELECT 1 FROM dbo.MedicalTestReports WHERE MedicalTestId=@id)
+              AND ((@status='Processing' AND TestStatus IN ('Requested','Sample Collected'))
+                OR (@status='Cancelled' AND TestStatus IN ('Requested','Sample Collected','Processing')))
+            """;
+        command.Parameters.AddWithValue("@status",status);
+        command.Parameters.AddWithValue("@id",medicalTestId);
+        command.Parameters.AddWithValue("@doctor",doctorId);
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task<bool> SaveTestResultAsync(long id, int doctorId, long expectedTicks, string summary, string? filePath, CancellationToken ct)
+    {
+        await using var connection = factory.CreateConnection();
+        await connection.OpenAsync(ct);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE dbo.MedicalTests SET TestStatus='Completed',
+                UpdatedAt=CASE WHEN UpdatedAt>=SYSDATETIME() THEN DATEADD(nanosecond,100,UpdatedAt) ELSE SYSDATETIME() END
+            WHERE MedicalTestId=@id AND DoctorId=@doctor AND TestStatus IN ('Processing','Completed','Report Available')
+              AND ((UpdatedAt IS NULL AND @expected IS NULL) OR UpdatedAt=@expected);
+            """;
+        command.Parameters.AddWithValue("@id",id);
+        command.Parameters.AddWithValue("@doctor",doctorId);
+        command.Parameters.Add("@expected",SqlDbType.DateTime2).Value = expectedTicks == 0 ? DBNull.Value : new DateTime(expectedTicks);
+        if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
+        command.CommandText = """
+            DECLARE @author nvarchar(200)=(SELECT CONCAT(FirstName,' ',LastName) FROM dbo.Doctors WHERE DoctorId=@doctor);
+            IF EXISTS (SELECT 1 FROM dbo.MedicalTestReports WHERE MedicalTestId=@id)
+                UPDATE dbo.MedicalTestReports SET ResultSummary=@summary, ReportedBy=@author, ReportDate=GETDATE(),
+                    ReportFilePath=COALESCE(ReportFilePath,@path)
+                WHERE MedicalTestId=@id AND (@path IS NULL OR ReportFilePath IS NULL);
+            ELSE INSERT dbo.MedicalTestReports(MedicalTestId,ResultSummary,ReportedBy,ReportDate,ReportFilePath)
+                VALUES(@id,@summary,@author,GETDATE(),@path);
+            """;
+        command.Parameters.AddWithValue("@summary",summary);
+        command.Parameters.Add("@path",SqlDbType.NVarChar,500).Value = (object?)filePath ?? DBNull.Value;
+        if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
+        await transaction.CommitAsync(ct);
         return true;
     }
 
@@ -278,6 +359,7 @@ public sealed class MedicalRepository(DbHelper db) : IMedicalRepository
             p.PatientCode = pc?.ToString();
         if (r.TryGetValue("DoctorFirstName", out var df) && df != null && df != DBNull.Value)
             p.DoctorName = $"Dr. {df} {r.GetValueOrDefault("DoctorLastName")}".Trim();
+        if (r.TryGetValue("AppointmentCode", out var ac)) p.AppointmentCode = ac?.ToString();
 
         return p;
     }
@@ -295,6 +377,8 @@ public sealed class MedicalRepository(DbHelper db) : IMedicalRepository
             Priority = Convert.ToString(r["Priority"]) ?? "Normal",
             Instructions = r.GetValueOrDefault("Instructions")?.ToString(),
             TestDate = Convert.ToDateTime(r["TestDate"]),
+            RequestedAt = Convert.ToDateTime(r["CreatedAt"]),
+            UpdatedAt = r.GetValueOrDefault("UpdatedAt") as DateTime?,
             TestStatus = Convert.ToString(r["TestStatus"]) ?? "Requested"
         };
 

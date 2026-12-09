@@ -1,0 +1,24 @@
+@model HealthCare_Portal.Models.Prescription
+@{ ViewData["Title"] = "Prescription Details"; }
+<section class="role-page dashboard-page"><div class="container-xl">
+    <partial name="_Breadcrumb" />
+    <div class="portal-heading"><h2>Prescription Details</h2></div>
+    <div class="patient-dashboard"><partial name="_Sidebar" /><main class="dashboard-main">
+        <div class="dash-panel">
+            <h3>@Model.PrescriptionCode</h3>
+            <p>@Model.PrescriptionDate.ToString("dd MMM yyyy") · @Model.DoctorName · @Model.AppointmentCode</p>
+            <p>@Model.Diagnosis</p>
+            <div class="table-shell"><table class="staff-table admin-table">
+                <thead><tr><th>Medicine</th><th>Dosage</th><th>Frequency</th><th>Duration</th><th>Instructions</th></tr></thead>
+                <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr><td>@item.MedicineName</td><td>@item.Dosage</td><td>@item.Frequency</td><td>@item.Duration</td><td>@item.Instructions</td></tr>
+                    }
+                </tbody>
+            </table></div>
+            <p>@Model.Instructions</p>
+            <a asp-action="PatientDetails" asp-route-id="@Model.PatientId">Back to patient history</a>
+        </div>
+    </main></div>
+</div></section>

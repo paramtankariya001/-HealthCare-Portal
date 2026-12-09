@@ -20,6 +20,8 @@ public sealed class BillingService(
 
     public async Task<OperationResult<long>> CreateBillAsync(BillViewModel request, int? createdByUserId = null, CancellationToken ct = default)
     {
+        if (request.RequestId == Guid.Empty)
+            return OperationResult<long>.Fail("Reload the bill form and try again.");
         if (request.PatientId <= 0)
             return OperationResult<long>.Fail("Please select a valid patient.");
 
@@ -31,6 +33,8 @@ public sealed class BillingService(
             if (string.IsNullOrWhiteSpace(item.ServiceName))
                 return OperationResult<long>.Fail("Each bill item must have a service name.");
 
+            if (item.ServiceName.Length > 200 || item.Description?.Length > 500)
+                return OperationResult<long>.Fail("The service name or description is too long.");
             if (item.Quantity <= 0)
                 return OperationResult<long>.Fail("Item quantity must be greater than zero.");
 
@@ -44,10 +48,16 @@ public sealed class BillingService(
         if (request.Tax < 0)
             return OperationResult<long>.Fail("Tax cannot be negative.");
 
+        if (request.BillItems.Any(i => i.UnitPrice != decimal.Round(i.UnitPrice, 2)) ||
+            request.Discount != decimal.Round(request.Discount, 2) || request.Tax != decimal.Round(request.Tax, 2))
+            return OperationResult<long>.Fail("Enter monetary values with at most two decimal places.");
+
         // Recalculate on server to ensure mathematical consistency
         var subtotal = request.BillItems.Sum(i => Math.Round(i.Quantity * i.UnitPrice, 2));
         var grandTotal = Math.Round(subtotal - request.Discount + request.Tax, 2);
 
+        if (subtotal > 9999999999.99m || grandTotal > 9999999999.99m)
+            return OperationResult<long>.Fail("The bill exceeds the supported amount.");
         if (request.Discount > (subtotal + request.Tax))
             return OperationResult<long>.Fail("Discount cannot exceed the total amount.");
 
@@ -72,7 +82,7 @@ public sealed class BillingService(
                 doctorId = appointment.DoctorId;
             }
 
-            var invoiceNumber = $"INV-{DateTime.UtcNow:yyMMdd}-{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+            var invoiceNumber = $"INV-{request.RequestId:N}".ToUpperInvariant();
             var billId = await repository.CreateBillAsync(
                 invoiceNumber,
                 request.PatientId,
@@ -107,7 +117,8 @@ public sealed class BillingService(
         }
         catch (SqlException ex)
         {
-            logger.LogError(ex, "Failed to create bill for patient {PatientId}.", request.PatientId);
+            logger.LogWarning("Bill creation rejected (SQL {Number}).", ex.Number);
+            if (ex.Number is 2601 or 2627) return OperationResult<long>.Fail("This bill form was already submitted. Check the invoice list.");
             return OperationResult<long>.Fail(ex.Message.Contains("already exists") 
                 ? "A bill already exists for this appointment." 
                 : "Unable to create the bill.");
@@ -185,6 +196,9 @@ public sealed class BillingService(
 
     public async Task<OperationResult<long>> RecordPaymentAsync(PaymentViewModel request, CancellationToken ct = default)
     {
+        if (request.RequestId == Guid.Empty || request.Amount != decimal.Round(request.Amount, 2) ||
+            request.ReferenceNumber?.Length > 100 || request.Notes?.Length > 500)
+            return OperationResult<long>.Fail("Check the amount and reference details, or reload the payment form.");
         if (request.BillId <= 0)
             return OperationResult<long>.Fail("Please select a valid bill.");
 
@@ -206,7 +220,7 @@ public sealed class BillingService(
             if (request.Amount > bill.BalanceAmount)
                 return OperationResult<long>.Fail($"Payment amount (₹{request.Amount:N2}) exceeds remaining balance of ₹{bill.BalanceAmount:N2}.");
 
-            var transactionCode = $"TXN-{DateTime.UtcNow:yyMMdd}-{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+            var transactionCode = $"TXN-{request.RequestId:N}".ToUpperInvariant();
             var paymentId = await repository.CreatePaymentAsync(
                 transactionCode,
                 request.BillId,
@@ -240,7 +254,8 @@ public sealed class BillingService(
         }
         catch (SqlException ex)
         {
-            logger.LogError(ex, "Failed to record payment for bill {BillId}.", request.BillId);
+            logger.LogWarning("Payment rejected (SQL {Number}).", ex.Number);
+            if (ex.Number is 2601 or 2627) return OperationResult<long>.Fail("This payment form was already submitted. Check payment history.");
             return OperationResult<long>.Fail("Unable to record the payment. The bill may have changed or the amount may exceed its outstanding balance.");
         }
     }

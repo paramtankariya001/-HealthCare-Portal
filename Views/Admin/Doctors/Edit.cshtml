@@ -38,6 +38,11 @@
                 <input type="hidden" asp-for="DoctorCode" />
                 <div class="form-grid two">
                     <label>
+                        Date of birth
+                        <input asp-for="DateOfBirth" class="form-control" type="date" />
+                        <span asp-validation-for="DateOfBirth" class="text-danger small"></span>
+                    </label>
+                    <label>
                         First name *
                         <input asp-for="FirstName" class="form-control" required maxlength="100" />
                         <span asp-validation-for="FirstName" class="text-danger small"></span>

@@ -31,11 +31,12 @@ public class PatientController(
         try
         {
             var appointmentTask = appointments.GetByPatientAsync(patientId.Value, cancellationToken);
+            var testsTask = medical.GetPatientMedicalTestsAsync(patientId.Value, cancellationToken);
             var recordsTask = medical.GetMedicalRecordsByPatientAsync(patientId.Value, cancellationToken);
             var prescriptionsTask = medical.GetPatientPrescriptionsAsync(patientId.Value, cancellationToken);
             var billsTask = billing.GetByPatientAsync(patientId.Value, cancellationToken);
             var notificationsTask = notifications.GetUserNotificationsAsync(userId.Value, cancellationToken: cancellationToken);
-            await Task.WhenAll(appointmentTask, recordsTask, prescriptionsTask, billsTask, notificationsTask);
+            await Task.WhenAll(testsTask, appointmentTask, recordsTask, prescriptionsTask, billsTask, notificationsTask);
 
             var model = new PatientDashboardViewModel
             {
@@ -47,6 +48,7 @@ public class PatientController(
                 Notifications = notificationsTask.Result.Data ?? Array.Empty<Notification>()
             };
 
+            ViewData["LatestTest"] = testsTask.Result.Data?.MaxBy(t => t.UpdatedAt ?? t.RequestedAt);
             ViewData["Patient"] = model.Patient;
             ViewData["Notifications"] = model.Notifications;
             ViewData["UnreadNotifications"] = model.UnreadNotificationCount;
@@ -298,11 +300,73 @@ public class PatientController(
         return RedirectToAction(nameof(Appointments));
     }
 
-    public IActionResult MedicalHistory() => View();
-    public IActionResult Prescriptions() => View();
-    public IActionResult PrescriptionDetails() => View();
-    public IActionResult MedicalTests() => View();
-    public IActionResult TestReports() => View();
+    public async Task<IActionResult> MedicalHistory(string? search, DateTime? from, DateTime? to, CancellationToken cancellationToken = default)
+    {
+        var patientId = session.GetPatientId();
+        if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
+        await LoadPatientSidebarAsync(patientId.Value, cancellationToken);
+        var recordsTask = medical.GetMedicalRecordsByPatientAsync(patientId.Value, cancellationToken);
+        var consultationsTask = medical.GetPatientConsultationsAsync(patientId.Value, cancellationToken);
+        var appointmentsTask = appointments.GetByPatientAsync(patientId.Value, cancellationToken);
+        await Task.WhenAll(recordsTask, consultationsTask, appointmentsTask);
+        ViewData["Records"] = (recordsTask.Result.Data ?? Array.Empty<MedicalRecord>()).Where(r => (!from.HasValue || r.RecordDate.Date >= from.Value.Date) && (!to.HasValue || r.RecordDate.Date <= to.Value.Date) && (string.IsNullOrWhiteSpace(search) || (r.RecordTitle + " " + r.Description + " " + r.RecordType).Contains(search, StringComparison.OrdinalIgnoreCase))).OrderByDescending(r => r.RecordDate).ToList();
+        ViewData["Consultations"] = (consultationsTask.Result.Data ?? Array.Empty<Consultation>()).Where(c => (!from.HasValue || c.ConsultationDate.Date >= from.Value.Date) && (!to.HasValue || c.ConsultationDate.Date <= to.Value.Date) && (string.IsNullOrWhiteSpace(search) || (c.DoctorName + " " + c.Diagnosis + " " + c.DoctorNotes).Contains(search, StringComparison.OrdinalIgnoreCase))).OrderByDescending(c => c.ConsultationDate).ToList();
+        ViewData["CompletedAppointments"] = (appointmentsTask.Result.Data ?? Array.Empty<Appointment>()).Where(a => a.AppointmentStatus.Equals("Completed", StringComparison.OrdinalIgnoreCase) && (!from.HasValue || a.AppointmentDate.Date >= from.Value.Date) && (!to.HasValue || a.AppointmentDate.Date <= to.Value.Date)).OrderByDescending(a => a.AppointmentDate).ToList();
+        ViewData["Search"] = search; ViewData["From"] = from?.ToString("yyyy-MM-dd"); ViewData["To"] = to?.ToString("yyyy-MM-dd");
+        return View();
+    }
+
+    public async Task<IActionResult> Prescriptions(CancellationToken cancellationToken)
+    {
+        var patientId = session.GetPatientId(); if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
+        await LoadPatientSidebarAsync(patientId.Value, cancellationToken);
+        var result = await medical.GetPatientPrescriptionsAsync(patientId.Value, cancellationToken);
+        return View((result.Data ?? Array.Empty<Prescription>()).OrderByDescending(p => p.PrescriptionDate).ToList());
+    }
+
+    public async Task<IActionResult> PrescriptionDetails(long id, CancellationToken cancellationToken)
+    {
+        var patientId = session.GetPatientId(); if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
+        await LoadPatientSidebarAsync(patientId.Value, cancellationToken);
+        var result = await medical.GetPatientPrescriptionAsync(id, patientId.Value, cancellationToken);
+        if (!result.Success || result.Data is null) return NotFound();
+        var patientPrescriptions = await medical.GetPatientPrescriptionsAsync(patientId.Value, cancellationToken);
+        var summary = patientPrescriptions.Data?.FirstOrDefault(p => p.PrescriptionId == id);
+        if (summary is not null)
+        {
+            result.Data.DoctorName = summary.DoctorName;
+            result.Data.AppointmentCode = summary.AppointmentCode;
+        }
+        return View(result.Data);
+    }
+
+    public async Task<IActionResult> MedicalTests(CancellationToken cancellationToken)
+    {
+        var patientId = session.GetPatientId(); if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
+        await LoadPatientSidebarAsync(patientId.Value, cancellationToken);
+        var result = await medical.GetPatientMedicalTestsAsync(patientId.Value, cancellationToken);
+        if (!result.Success) return StatusCode(503);
+        return View((result.Data ?? Array.Empty<MedicalTest>()).OrderByDescending(t => t.TestDate).ToList());
+    }
+
+    public IActionResult TestReports() => RedirectToAction(nameof(MedicalTests));
+
+    public async Task<IActionResult> MedicalTestDetails(long id, CancellationToken cancellationToken)
+    {
+        var patientId = session.GetPatientId(); if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
+        await LoadPatientSidebarAsync(patientId.Value, cancellationToken);
+        var result = await medical.GetPatientMedicalTestAsync(id, patientId.Value, cancellationToken);
+        if (!result.Success || result.Data is null) return NotFound();
+        return View("TestReports", result.Data);
+    }
+
+    public async Task<IActionResult> DownloadTestReport(long id, CancellationToken cancellationToken)
+    {
+        var patientId = session.GetPatientId(); if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
+        var result = await medical.GetPatientMedicalTestAsync(id, patientId.Value, cancellationToken);
+        var relative = result.Data?.Report?.ReportFilePath;
+        return result.Success ? TestReportFiles.Download(relative) : NotFound();
+    }
 
     public async Task<IActionResult> Bills(CancellationToken cancellationToken)
     {
@@ -382,5 +446,11 @@ public class PatientController(
             var slots = await appointments.GetAvailableSlotsAsync(model.DoctorId, model.AppointmentDate, ct);
             model.AvailableSlots = slots.Data ?? Array.Empty<AppointmentSlot>();
         }
+    }
+
+    private async Task LoadPatientSidebarAsync(int patientId, CancellationToken ct)
+    {
+        var patient = await patients.GetByIdAsync(patientId, ct);
+        if (patient.Success) ViewData["Patient"] = patient.Data;
     }
 }
