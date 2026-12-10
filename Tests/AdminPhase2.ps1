@@ -73,6 +73,9 @@ try {
     Check 'Admin login / dashboard redirect' ($response.Status -eq 302)
     foreach ($module in @('Dashboard','Doctors','Patients','Receptionists','Departments','Specializations','Schedules','Appointments','MedicalRecords','Prescriptions','MedicalTests','Billing','Payments','Invoices','Reports','Notifications','AuditLogs','Profile','Settings','Reports?page=Doctors','Reports?page=Patients','Reports?page=Revenue','Reports?page=Billing')) {
         $response = Request $admin "/Admin/$module"
+        if ($module -eq 'Profile' -and $response.Location -eq '/Account/Profile') {
+            $response = Request $admin $response.Location
+        }
         Check "Admin navigation: $module" ($response.Status -eq 200 -and $response.Body -notmatch 'realistic mock|saved in this demo|HC-3092')
     }
     $dashboard = Request $admin '/Admin/Dashboard'

@@ -158,9 +158,16 @@
                 });
             }
 
+            let explicitDate = @(Context.Request.Method == "POST" ? "true" : "false");
+            let pendingRequest;
             async function loadSlots() {
+                pendingRequest?.abort();
+                pendingRequest = new AbortController();
+                const signal = pendingRequest.signal;
                 const docId = docSelect.value;
-                const dateVal = dateInput.value;
+                const dateVal = explicitDate ? dateInput.value : dateInput.min;
+                startTimeInput.value = '';
+                endTimeInput.value = '';
 
                 if (!docId || !dateVal) {
                     slotsContainer.innerHTML = '<div class="text-muted p-3 bg-light rounded text-center w-100">Please choose a doctor and date to view available time slots.</div>';
@@ -185,8 +192,10 @@
                 slotsContainer.innerHTML = '<div class="text-muted p-3 bg-light rounded text-center w-100"><span class="spinner-border spinner-border-sm me-2"></span>Checking doctor schedule and existing bookings...</div>';
 
                 try {
-                    const res = await fetch(`/Patient/GetAvailableSlots?doctorId=${docId}&date=${dateVal}`);
-                    const slots = await res.json();
+                    const { day, slots } = await loadBookingAvailability(
+                        '/Patient/GetAvailableSlots', docId, dateVal, !explicitDate, signal);
+                    if (signal.aborted) return;
+                    dateInput.value = day;
 
                     if (!slots || slots.length === 0) {
                         slotsContainer.innerHTML = '<div class="text-muted p-3 bg-light rounded text-center w-100">No slots available on this date. Doctor may not practice on this weekday, or all slots are booked.</div>';
@@ -211,14 +220,18 @@
                         slotsContainer.appendChild(btn);
                     });
                     bindSlotClicks();
-                } catch (err) {
+                } catch {
+                    if (signal.aborted) return;
                     slotsContainer.innerHTML = '<div class="text-danger p-3 bg-light rounded text-center w-100">Failed to load slots. Please check your connection and try again.</div>';
                     slotStatusText.innerText = 'Error loading slots';
                 }
             }
 
             docSelect.addEventListener('change', loadSlots);
-            dateInput.addEventListener('change', loadSlots);
+            dateInput.addEventListener('change', () => {
+                explicitDate = true;
+                loadSlots();
+            });
             bindSlotClicks();
 
             // Validate slot selection on form submit

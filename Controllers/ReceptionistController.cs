@@ -29,7 +29,7 @@ public class ReceptionistController(
         return View();
     }
 
-    public IActionResult Profile() => View();
+    public IActionResult Profile() => RedirectToAction("Profile", "Account");
 
     [HttpGet]
     public IActionResult PatientRegistration() => View(new RegisterPatientViewModel { DOB = DateTime.Today.AddYears(-25) });

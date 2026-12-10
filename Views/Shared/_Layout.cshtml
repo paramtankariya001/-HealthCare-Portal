@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="~/css/forms.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tables.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/responsive.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/HealthCare_Portal.styles.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/HealthCare%20Portal.styles.css" />
 </head>
 <body>
     <header class="site-header">
@@ -38,7 +38,8 @@
                     <div class="d-flex flex-wrap align-items-center gap-3 nav-actions">
                         @if (UserSession.IsAuthenticated())
                         {
-                            <span class="sign-in-link text-break"><i class="bi bi-person-circle"></i> @UserSession.GetUsername() <small>(@UserSession.GetRoleName())</small></span>
+                            <span class="sign-in-link text-break"><i class="bi bi-person-circle"></i> @UserSession.GetDisplayName() <small>(@UserSession.GetRoleName())</small></span>
+                            <a asp-controller="Account" asp-action="Profile" class="sign-in-link">My Profile</a>
                             <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
                                 <button type="submit" class="btn btn-outline-secondary btn-sm"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Logout</button>
                             </form>
