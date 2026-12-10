@@ -64,13 +64,7 @@ public class PatientController(
         }
     }
 
-    public async Task<IActionResult> Profile(CancellationToken cancellationToken)
-    {
-        var patientId = session.GetPatientId();
-        if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
-        var result = await patients.GetByIdAsync(patientId.Value, cancellationToken);
-        return result.Success ? View(result.Data) : RedirectToAction("AccessDenied", "Account");
-    }
+    public IActionResult Profile() => RedirectToAction("Profile", "Account");
 
     public async Task<IActionResult> FindDoctor(string? search, int? departmentId, int? specializationId, CancellationToken cancellationToken)
     {
@@ -150,6 +144,7 @@ public class PatientController(
             return Json(Array.Empty<AppointmentSlot>());
 
         var result = await appointments.GetAvailableSlotsAsync(doctorId, date, cancellationToken);
+        if (!result.Success) return StatusCode(503);
         var slots = result.Data ?? Array.Empty<AppointmentSlot>();
         return Json(slots.Select(s => new
         {
@@ -384,12 +379,9 @@ public class PatientController(
         if (!patientId.HasValue) return RedirectToAction("AccessDenied", "Account");
 
         var result = await billing.GetByIdAsync(id, cancellationToken);
-        if (!result.Success || result.Data == null)
+        // Missing and non-owned invoices must have the same response.
+        if (!result.Success || result.Data is null || result.Data.PatientId != patientId.Value)
             return NotFound();
-
-        // Security ownership validation: patient cannot view another patient's invoice
-        if (result.Data.PatientId != patientId.Value)
-            return RedirectToAction("AccessDenied", "Account");
 
         return View(result.Data);
     }

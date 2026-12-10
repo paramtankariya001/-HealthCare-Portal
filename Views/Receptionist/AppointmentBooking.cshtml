@@ -130,9 +130,14 @@
                 });
             }
 
+            let explicitDate = @(Context.Request.Method == "POST" ? "true" : "false");
+            let pendingRequest;
             async function loadSlots() {
+                pendingRequest?.abort();
+                pendingRequest = new AbortController();
+                const signal = pendingRequest.signal;
                 const docId = docSelect.value;
-                const dateVal = dateInput.value;
+                const dateVal = explicitDate ? dateInput.value : dateInput.min;
                 startTimeInput.value = '';
                 endTimeInput.value = '';
 
@@ -152,9 +157,10 @@
                 slotsContainer.innerHTML = '<div class="text-muted p-3 bg-light rounded text-center w-100"><span class="spinner-border spinner-border-sm me-2"></span>Loading slots...</div>';
 
                 try {
-                    const res = await fetch(`/Receptionist/GetAvailableSlots?doctorId=${docId}&date=${dateVal}`);
-                    if (!res.ok) throw new Error('Availability request failed');
-                    const slots = await res.json();
+                    const { day, slots } = await loadBookingAvailability(
+                        '/Receptionist/GetAvailableSlots', docId, dateVal, !explicitDate, signal);
+                    if (signal.aborted) return;
+                    dateInput.value = day;
 
                     if (!slots || slots.length === 0) {
                         slotsContainer.innerHTML = '<div class="text-muted p-3 bg-light rounded text-center w-100">No slots available on this date. Doctor may not practice on this weekday.</div>';
@@ -176,13 +182,17 @@
                     });
                     bindSlotClicks();
                 } catch {
+                    if (signal.aborted) return;
                     slotsContainer.innerHTML = '<div class="text-danger p-3 bg-light rounded text-center w-100">Failed to load slots.</div>';
                     slotStatusText.innerText = 'Error loading slots';
                 }
             }
 
             docSelect.addEventListener('change', loadSlots);
-            dateInput.addEventListener('change', loadSlots);
+            dateInput.addEventListener('change', () => {
+                explicitDate = true;
+                loadSlots();
+            });
             if (docSelect.value && dateInput.value) loadSlots();
 
             document.getElementById('recBookingForm').addEventListener('submit', function (e) {

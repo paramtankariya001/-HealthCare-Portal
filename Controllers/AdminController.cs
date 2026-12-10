@@ -25,7 +25,7 @@ public class AdminController(
     public IActionResult Index() => RedirectToAction(nameof(Dashboard));
 
     public async Task<IActionResult> Dashboard() => View(await admin.GetDashboardAsync());
-    public Task<IActionResult> Profile() => ModulePage("Profile", "Index");
+    public IActionResult Profile() => RedirectToAction("Profile", "Account");
     public Task<IActionResult> Patients(string page = "Index", long? id = null, string? search = null, string? status = null) => ModulePage("Patients", page, id, search, status);
 
     [HttpGet]

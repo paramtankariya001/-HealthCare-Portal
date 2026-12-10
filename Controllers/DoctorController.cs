@@ -38,14 +38,7 @@ public class DoctorController(
         return View();
     }
 
-    public async Task<IActionResult> Profile(CancellationToken cancellationToken)
-    {
-        var doctorId = session.GetDoctorId();
-        if (!doctorId.HasValue) return RedirectToAction("AccessDenied", "Account");
-
-        var docResult = await doctors.GetByIdAsync(doctorId.Value, cancellationToken);
-        return docResult.Success ? View(docResult.Data) : NotFound();
-    }
+    public IActionResult Profile() => RedirectToAction("Profile", "Account");
 
     [HttpGet]
     public async Task<IActionResult> Schedule(DateTime? date, CancellationToken cancellationToken)

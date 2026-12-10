@@ -1,0 +1,33 @@
+@using HealthCare_Portal.ViewModels
+@model AccountProfile
+@{ ViewData["Title"] = "My Profile"; }
+<section class="dashboard-page">
+    <div class="container">
+        <div class="dash-panel p-4">
+            <h2>My Profile</h2>
+            @if (TempData["SuccessMessage"] is string message)
+            {
+                <div class="alert alert-success" role="status">@message</div>
+            }
+            <dl class="text-break">
+                <dt>Name</dt><dd>@(string.IsNullOrWhiteSpace(Model.Name) ? Model.Username : Model.Name)</dd>
+                <dt>Login ID</dt><dd>@Model.Username</dd>
+                <dt>Role</dt><dd>@Model.Role</dd>
+                <dt>Email</dt><dd>@Model.Contact.Email</dd>
+                @if (Model.Contact.Phone is not null) { <dt>Phone</dt><dd>@Model.Contact.Phone</dd> }
+                @if (Model.Contact.Address is not null) { <dt>Address</dt><dd>@Model.Contact.Address</dd> }
+                @if (Model.Code is not null) { <dt>Profile code</dt><dd>@Model.Code</dd> }
+                @if (Model.Specialization is not null) { <dt>Specialization</dt><dd>@Model.Specialization</dd> }
+                @if (Model.Qualification is not null) { <dt>Qualification</dt><dd>@Model.Qualification</dd> }
+                @if (Model.ExperienceYears is int years) { <dt>Years of experience</dt><dd>@years</dd> }
+                @if (Model.BirthDate is DateTime birthDate) { <dt>Date of birth</dt><dd>@birthDate.ToString("d")</dd> }
+                @if (Model.Gender is not null) { <dt>Gender</dt><dd>@Model.Gender</dd> }
+                @if (Model.BloodGroup is not null) { <dt>Blood group</dt><dd>@Model.BloodGroup</dd> }
+            </dl>
+            <div class="d-flex flex-wrap gap-2">
+                <a asp-action="EditProfile" class="btn btn-primary">Edit Profile</a>
+                <a asp-action="ChangePassword" class="btn btn-outline-secondary">Change Password</a>
+            </div>
+        </div>
+    </div>
+</section>

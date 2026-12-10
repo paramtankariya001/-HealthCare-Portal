@@ -30,8 +30,8 @@ document.addEventListener("DOMContentLoaded", () => {
 				form.classList.add("was-validated");
 				return;
 			}
-			showToast("Thanks. Your request has been noted in this demo.");
-			form.reset();
+			const status = form.querySelector('[role="status"]');
+			if (status) status.textContent = "Message not sent. Online contact is currently unavailable.";
 		});
 	});
 

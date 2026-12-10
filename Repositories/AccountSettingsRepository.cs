@@ -14,7 +14,7 @@ public sealed class AccountSettingsRepository(DbConnectionFactory factory)
         command.CommandText = """
             SELECT u.Username,r.RoleName,u.Email,
                 COALESCE(TRIM(CONCAT(COALESCE(d.FirstName,p.FirstName,f.FirstName),' ',COALESCE(d.LastName,p.LastName,f.LastName))),'') DisplayName,
-                COALESCE(d.Phone,p.Phone,f.Phone) Phone,p.Address,s.SpecializationName,d.Qualification,
+                COALESCE(d.Phone,p.Phone,f.Phone) Phone,p.Address,p.FirstName,p.LastName,p.DateOfBirth,p.Gender,p.BloodGroup,d.ExperienceYears,s.SpecializationName,d.Qualification,
                 COALESCE(d.DoctorCode,p.PatientCode,f.EmployeeCode) Code
             FROM dbo.Users u JOIN dbo.Roles r ON r.RoleId=u.RoleId
             LEFT JOIN dbo.Doctors d ON d.UserId=u.UserId AND r.RoleName='Doctor'
@@ -28,8 +28,8 @@ public sealed class AccountSettingsRepository(DbConnectionFactory factory)
         if (!await row.ReadAsync(ct)) return null;
         string? Field(string key) => row[key] as string;
         return new((string)row["Username"],(string)row["RoleName"],(string)row["DisplayName"],
-            Field("SpecializationName"),Field("Qualification"),Field("Code"),new ProfileContact
-            { Email=(string)row["Email"], Phone=Field("Phone"), Address=Field("Address") });
+            Field("SpecializationName"),Field("Qualification"),Field("Code"),row["DateOfBirth"] as DateTime?,Field("Gender"),Field("BloodGroup"),row["ExperienceYears"] as int?,new ProfileContact
+            { Email=(string)row["Email"], Phone=Field("Phone"), Address=Field("Address"), FirstName=Field("FirstName"), LastName=Field("LastName") });
     }
 
     public async Task<bool> UpdateContactAsync(int id, string role, ProfileContact form, CancellationToken ct)
@@ -52,13 +52,15 @@ public sealed class AccountSettingsRepository(DbConnectionFactory factory)
         {
             command.CommandText = role switch
             {
-                "Patient" => "UPDATE dbo.Patients SET Phone=@phone,Email=@email,Address=@address,UpdatedAt=SYSDATETIME() WHERE UserId=@id AND IsActive=1",
+                "Patient" => "UPDATE dbo.Patients SET FirstName=@firstName,LastName=@lastName,Phone=@phone,Email=@email,Address=@address,UpdatedAt=SYSDATETIME() WHERE UserId=@id AND IsActive=1",
                 "Doctor" => "UPDATE dbo.Doctors SET Phone=@phone,Email=@email,UpdatedAt=SYSDATETIME() WHERE UserId=@id AND IsActive=1",
                 "Receptionist" => "UPDATE dbo.Receptionists SET Phone=@phone,Email=@email WHERE UserId=@id AND IsActive=1",
                 _ => throw new InvalidOperationException("Unsupported profile.")
             };
             command.Parameters.AddWithValue("@phone",form.Phone!.Trim());
             command.Parameters.AddWithValue("@address",(object?)form.Address?.Trim() ?? DBNull.Value);
+            command.Parameters.AddWithValue("@firstName", (object?)form.FirstName?.Trim() ?? DBNull.Value);
+            command.Parameters.AddWithValue("@lastName", string.IsNullOrWhiteSpace(form.LastName) ? DBNull.Value : form.LastName.Trim());
             if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
         }
         await transaction.CommitAsync(ct);

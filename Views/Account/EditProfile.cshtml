@@ -1,0 +1,38 @@
+@using HealthCare_Portal.ViewModels
+@model ProfileContact
+@inject HealthCare_Portal.Helpers.SessionHelper UserSession
+@{
+    ViewData["Title"] = "Edit Profile";
+    var role = UserSession.GetRoleName();
+}
+<section class="dashboard-page">
+    <div class="container">
+        <div class="auth-modal p-4 mx-auto" style="max-width:520px">
+            <h2>Edit Profile</h2>
+            <form asp-action="EditProfile" method="post">
+                <div asp-validation-summary="All" class="text-danger"></div>
+                @if (role == "Patient")
+                {
+                    <label asp-for="FirstName" class="form-label"></label>
+                    <input asp-for="FirstName" class="form-control mb-3" required autocomplete="given-name" />
+                    <label asp-for="LastName" class="form-label"></label>
+                    <input asp-for="LastName" class="form-control mb-3" autocomplete="family-name" />
+                }
+                <label asp-for="Email" class="form-label"></label>
+                <input asp-for="Email" class="form-control mb-3" autocomplete="email" />
+                @if (role != "Admin")
+                {
+                    <label asp-for="Phone" class="form-label"></label>
+                    <input asp-for="Phone" class="form-control mb-3" required autocomplete="tel" />
+                }
+                @if (role == "Patient")
+                {
+                    <label asp-for="Address" class="form-label"></label>
+                    <textarea asp-for="Address" class="form-control mb-3" autocomplete="street-address"></textarea>
+                }
+                <button type="submit" class="btn btn-primary">Save changes</button>
+                <a asp-action="Profile" class="btn btn-light">Cancel</a>
+            </form>
+        </div>
+    </div>
+</section>
